@@ -2149,7 +2149,7 @@ body.dark #toast {
   function fmtTimeShort(ms) {
     const d = new Date(Number(ms) || 0);
     const now = new Date();
-    const ar = resolvedLang() === 'ar';
+    const ar = getLang() === 'ar';
     const diffDays = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
     if (diffDays === 0) {
       let hr = d.getHours();
@@ -2168,7 +2168,7 @@ body.dark #toast {
 
   function fmtCallDateTimeFull(ms) {
     const d = new Date(Number(ms) || 0);
-    const ar = resolvedLang() === 'ar';
+    const ar = getLang() === 'ar';
     const mo = (ar ? MONTHS_AR : MONTHS_EN)[d.getMonth()];
     let hr = d.getHours();
     const mn = String(d.getMinutes()).padStart(2, '0');
