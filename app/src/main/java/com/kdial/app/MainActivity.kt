@@ -2,6 +2,7 @@ package com.kdial.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,11 +20,13 @@ import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -33,6 +36,7 @@ class MainActivity : Activity() {
     private val PERM_REQ = 1001
     private val FILE_CHOOSER_REQ = 3003
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var lastBackPressMs: Long = 0L
     private val REALME_TS_REGEX = Regex("-(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(?:\\D|$)")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,12 +47,16 @@ class MainActivity : Activity() {
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.setBackgroundColor(Color.parseColor("#F5F7FA"))
         webView.overScrollMode = View.OVER_SCROLL_NEVER
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
 
         val ws = webView.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
         ws.allowFileAccess = true
         ws.allowContentAccess = true
+        ws.setSupportZoom(false)
+        ws.builtInZoomControls = false
         @Suppress("DEPRECATION")
         ws.allowFileAccessFromFileURLs = true
         @Suppress("DEPRECATION")
@@ -59,6 +67,27 @@ class MainActivity : Activity() {
         ws.setRenderPriority(WebSettings.RenderPriority.HIGH)
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onJsConfirm(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean {
+                try {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage(message ?: "هل أنت متأكد؟")
+                        .setCancelable(true)
+                        .setPositiveButton("تأكيد") { _, _ -> result?.confirm() }
+                        .setNegativeButton("إلغاء") { _, _ -> result?.cancel() }
+                        .setOnCancelListener { result?.cancel() }
+                        .show()
+                    return true
+                } catch (_: Throwable) {
+                    result?.confirm()
+                    return true
+                }
+            }
+
             override fun onShowFileChooser(
                 view: WebView?,
                 callback: ValueCallback<Array<Uri>>?,
@@ -122,32 +151,38 @@ class MainActivity : Activity() {
         val js = """
             (function(){
               try {
+                // 1) Clear stuck preview toast
                 document.querySelectorAll('.toast, #toast').forEach(function(t){
                   t.classList.remove('show');
                   t.textContent = '';
                   t.style.opacity = '0';
                   t.style.pointerEvents = 'none';
                 });
+
+                // 2) 120Hz butter scroll + instant tab switch CSS (removes heavy per-frame WebView blur)
                 var old = document.getElementById('kdial-native-polish');
                 if (old) old.remove();
                 var st = document.createElement('style');
                 st.id = 'kdial-native-polish';
                 st.textContent = [
-                  '.glass-header-wrap { padding-top: 38px !important; backdrop-filter: blur(10px) saturate(165%) !important; -webkit-backdrop-filter: blur(10px) saturate(165%) !important; }',
-                  '.dock, .dock.glass-strong { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
+                  '* { -webkit-tap-highlight-color: transparent; }',
+                  'button, a, .chip, .dock button, .row-fg { touch-action: manipulation; }',
+                  '.glass-header-wrap { padding-top: 38px !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: linear-gradient(180deg, rgba(246,249,255,0.95) 0%, rgba(238,244,255,0.88) 100%) !important; contain: layout paint style; }',
+                  'body.dark .glass-header-wrap, [data-theme="dark"] .glass-header-wrap { background: linear-gradient(180deg, rgba(16,20,28,0.95) 0%, rgba(16,20,28,0.88) 100%) !important; }',
+                  '.dock, .dock.glass-strong { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; contain: layout paint style; }',
                   '.v-viewport { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; transform: translateZ(0); }',
-                  '.v-row, .row-wrap { contain: layout style; }'
+                  '.v-row, .row-wrap { contain: layout paint style; }'
                 ].join('\n');
                 document.head.appendChild(st);
 
+                // 3) Auto-sync top padding under header across Phone / Contacts / Analytics
                 function syncHeaderPads() {
                   document.querySelectorAll('.view').forEach(function(v){
                     var h = v.querySelector('.glass-header-wrap');
                     if (!h) return;
                     var hh = h.offsetHeight;
                     if (!hh || hh < 40) return;
-                    var targets = v.querySelectorAll('.v-viewport, .stats-scroll, .stats-body, .scroll-area, .scroll-body');
-                    targets.forEach(function(el){
+                    v.querySelectorAll('.v-viewport, .stats-scroll, .stats-body, .scroll-area, .scroll-body').forEach(function(el){
                       var cur = parseFloat(getComputedStyle(el).paddingTop) || 0;
                       var want = hh + 14;
                       if (cur < want) el.style.paddingTop = want + 'px';
@@ -155,11 +190,88 @@ class MainActivity : Activity() {
                   });
                 }
                 setTimeout(syncHeaderPads, 80);
-                setTimeout(syncHeaderPads, 400);
-                document.addEventListener('click', function(){
-                  setTimeout(syncHeaderPads, 60);
-                }, true);
+                setTimeout(syncHeaderPads, 350);
+                document.addEventListener('click', function(){ setTimeout(syncHeaderPads, 60); }, true);
                 window.addEventListener('resize', syncHeaderPads);
+
+                // 4) Native Android Share Sheet polyfill for navigator.share
+                if (window.AndroidBridge && typeof window.AndroidBridge.shareText === 'function') {
+                  navigator.share = function(data) {
+                    return new Promise(function(resolve) {
+                      var title = (data && data.title) ? String(data.title) : 'Share Contact';
+                      var text = [data && data.text, data && data.url].filter(Boolean).join('\n') || title;
+                      window.AndroidBridge.shareText(title, text);
+                      resolve();
+                    });
+                  };
+                }
+
+                // 5) Confirmation guard for Block & Delete (single native AlertDialog, no duplicates)
+                if (!window.__kdialConfirmWrapped) {
+                  window.__kdialConfirmWrapped = true;
+                  var origConfirm = window.confirm.bind(window);
+                  window.__kdialConfirmedAt = 0;
+                  window.confirm = function(msg) {
+                    if (Date.now() - window.__kdialConfirmedAt < 500) return true;
+                    return origConfirm(msg);
+                  };
+                  document.addEventListener('click', function(e) {
+                    var btn = e.target && e.target.closest ? e.target.closest('button, [role="button"]') : null;
+                    if (!btn || btn.dataset.kdialSkipConfirm === '1') return;
+                    var txt = (btn.innerText || btn.textContent || '').trim().toLowerCase();
+                    var idCls = ((btn.id || '') + ' ' + (btn.className || '')).toLowerCase();
+                    var isUnblock = txt.indexOf('unblock') !== -1 || txt.indexOf('إلغاء الحظر') !== -1;
+                    var isBlock = !isUnblock && (txt === 'block' || txt === 'حظر' || idCls.indexOf('cd-block') !== -1 || idCls.indexOf('btn-block') !== -1);
+                    var isDelete = (txt === 'delete' || txt === 'delete contact' || txt === 'حذف' || txt === 'حذف جهة الاتصال' || idCls.indexOf('delete-contact') !== -1 || idCls.indexOf('btn-delete') !== -1);
+                    if (isBlock || isDelete || isUnblock) {
+                      var q = isDelete ? 'هل أنت متأكد من حذف جهة الاتصال؟'
+                            : isUnblock ? 'هل تريد إلغاء حظر هذا الرقم؟'
+                            : 'هل أنت متأكد من حظر هذا الرقم؟';
+                      if (!origConfirm(q)) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                      } else {
+                        window.__kdialConfirmedAt = Date.now();
+                      }
+                    }
+                  }, true);
+                }
+
+                // 6) Instant Hero Poster photo refresh after picking/saving a new contact photo
+                if (!window.__kdialPhotoSync) {
+                  window.__kdialPhotoSync = true;
+                  window.__kdialPendingPhoto = null;
+                  document.addEventListener('change', function(e) {
+                    var inp = e.target;
+                    if (!inp || inp.type !== 'file' || !inp.files || !inp.files[0]) return;
+                    var reader = new FileReader();
+                    reader.onload = function(ev) {
+                      window.__kdialPendingPhoto = ev.target.result;
+                    };
+                    reader.readAsDataURL(inp.files[0]);
+                  }, true);
+                  document.addEventListener('click', function(e) {
+                    var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+                    if (!btn || !window.__kdialPendingPhoto) return;
+                    var txt = (btn.innerText || '').trim().toLowerCase();
+                    if (txt.indexOf('save') !== -1 || txt.indexOf('حفظ') !== -1) {
+                      var photoUrl = window.__kdialPendingPhoto;
+                      window.__kdialPendingPhoto = null;
+                      setTimeout(function() {
+                        var hero = document.querySelector('.cd-hero, .detail-hero, .poster-hero, [id*="detail-hero"], [id*="cd-hero"]');
+                        if (hero) {
+                          hero.style.backgroundImage = 'url("' + photoUrl + '")';
+                          hero.style.backgroundSize = 'cover';
+                          hero.style.backgroundPosition = 'center';
+                          var img = hero.querySelector('img');
+                          if (img) { img.src = photoUrl; img.style.display = 'block'; }
+                          var initEl = hero.querySelector('.cd-initials, .poster-initials, .hero-initials');
+                          if (initEl) initEl.style.display = 'none';
+                        }
+                      }, 120);
+                    }
+                  }, true);
+                }
               } catch (e) {}
             })();
         """.trimIndent()
@@ -232,42 +344,50 @@ class MainActivity : Activity() {
         val js = """
             (function(){
               try {
-                if (window.GP && typeof window.GP.closeTopModal === 'function' && window.GP.closeTopModal()) {
-                  return 'handled';
-                }
-                var sels = [
-                  '.back-btn', '.btn-back', '.close-btn', '.modal-close', '.sheet-close',
-                  '[id*="back"]', '[id*="close"]', '[aria-label="Back"]', '[aria-label="Close"]'
-                ];
-                var cands = [];
-                document.querySelectorAll(sels.join(',')).forEach(function(el){
+                function isVis(el) {
+                  if (!el) return false;
+                  var cs = getComputedStyle(el);
+                  if (cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none') return false;
+                  if (parseFloat(cs.opacity) < 0.1) return false;
                   var r = el.getBoundingClientRect();
-                  if (r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity !== '0') {
-                    var inOverlay = el.closest('.modal, .sheet, .drawer, .overlay, .subview, .page, [class*="modal"], [class*="sheet"], [class*="settings"], [class*="detail"], [class*="builder"]');
-                    if (inOverlay) cands.push({ el: el, z: parseInt(getComputedStyle(inOverlay).zIndex, 10) || 1 });
-                  }
-                });
-                if (cands.length > 0) {
-                  cands.sort(function(a, b){ return b.z - a.z; });
-                  cands[0].el.click();
-                  return 'handled';
+                  return r.width > 40 && r.height > 40;
                 }
+
+                // 1) Close open dialpad
                 var dp = document.querySelector('.dialpad-wrap.open, .dialpad.open, #dialpad.open');
-                if (dp) {
+                if (dp && isVis(dp)) {
                   dp.classList.remove('open');
                   return 'handled';
                 }
-                var overlays = document.querySelectorAll('.modal.open, .modal.show, .sheet.open, .sheet.show, .overlay.open, .overlay.show, .drawer.open');
-                if (overlays.length > 0) {
-                  var top = overlays[overlays.length - 1];
-                  top.classList.remove('open', 'show', 'active');
+
+                // 2) Close highest open overlay/modal/sheet/detail/settings
+                var openEls = [];
+                document.querySelectorAll('.modal, .sheet, .drawer, .overlay, .subview, [id*="modal"], [id*="sheet"], [id*="detail"], [id*="settings"], [id*="builder"]').forEach(function(el){
+                  if (el.classList.contains('view')) return;
+                  if (!isVis(el)) return;
+                  var cs = getComputedStyle(el);
+                  if (cs.position !== 'fixed' && cs.position !== 'absolute') return;
+                  openEls.push({ el: el, z: parseInt(cs.zIndex, 10) || 1 });
+                });
+                if (openEls.length > 0) {
+                  openEls.sort(function(a, b){ return b.z - a.z; });
+                  var top = openEls[0].el;
+                  var closeBtn = top.querySelector('.back-btn, .btn-back, .close-btn, .modal-close, .sheet-close, [id*="back"], [id*="close"], [aria-label="Back"], [aria-label="Close"]');
+                  if (closeBtn) {
+                    closeBtn.click();
+                  } else {
+                    top.classList.remove('open', 'show', 'active');
+                  }
                   return 'handled';
                 }
+
+                // 3) If on Contacts or Stats tab, go back to Phone tab
                 var activeTab = document.querySelector('.view.active');
                 if (activeTab && activeTab.id && activeTab.id !== 'view-phone') {
                   var phoneTab = document.querySelector('[data-tab="phone"], [data-view="phone"], .dock button:first-child');
                   if (phoneTab) { phoneTab.click(); return 'handled'; }
                 }
+
                 return 'exit';
               } catch (e) {
                 return 'exit';
@@ -277,11 +397,17 @@ class MainActivity : Activity() {
         try {
             webView.evaluateJavascript(js) { res ->
                 if (res == null || !res.contains("handled")) {
-                    if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressMs < 2000L) {
+                        finish()
+                    } else {
+                        lastBackPressMs = now
+                        Toast.makeText(this, "اضغط رجوع مرة أخرى للخروج", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         } catch (_: Throwable) {
-            super.onBackPressed()
+            finish()
         }
     }
 
@@ -303,6 +429,20 @@ class MainActivity : Activity() {
     }
 
     inner class AndroidBridge {
+        @JavascriptInterface
+        fun shareText(title: String, text: String) {
+            try {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, title)
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                val chooser = Intent.createChooser(sendIntent, title)
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(chooser)
+            } catch (_: Throwable) {}
+        }
+
         @JavascriptInterface
         fun getClipboardText(): String {
             return try {
