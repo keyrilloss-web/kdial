@@ -541,6 +541,21 @@ body.shape-circle .c-av { border-radius: 50%; }
   unicode-bidi: isolate;
 }
 
+.day-cnt {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-sub);
+  flex-shrink: 0;
+  margin-inline-start: 2px;
+}
+
+.sec-row.day-hdr {
+  font-size: 13.5px;
+  font-weight: 850;
+  color: var(--text-sub);
+  padding: 0 18px 8px;
+}
+
 /* Contact Section Header Row */
 .sec-row {
   height: 100%;
@@ -2807,7 +2822,7 @@ body.dark #toast {
       this.rafId = 0;
 
       this.layer.innerHTML = '';
-      this.poolSize = Math.max(18, Math.ceil(window.innerHeight / this.rowHeight) + 6);
+      this.poolSize = Math.max(28, Math.ceil(window.innerHeight / this.rowHeight) + 14);
       this.slots = [];
 
       const frag = document.createDocumentFragment();
@@ -2872,8 +2887,8 @@ body.dark #toast {
       const st = this.viewport.scrollTop;
       const vh = this.viewport.clientHeight || window.innerHeight;
       const relTop = Math.max(0, st - this.topPad);
-      const start = Math.max(0, Math.floor(relTop / this.rowHeight) - 3);
-      const end = Math.min(total - 1, Math.ceil((st + vh - this.topPad) / this.rowHeight) + 3);
+      const start = Math.max(0, Math.floor(relTop / this.rowHeight) - 6);
+      const end = Math.min(total - 1, Math.ceil((st + vh - this.topPad) / this.rowHeight) + 6);
 
       const used = new Uint8Array(this.poolSize);
       for (let idx = start; idx <= end; idx++) {
@@ -3141,6 +3156,72 @@ body.dark #toast {
     }
   }
 
+  let lastPhoneScrollTs = 0;
+  let deferredMergeTimer = 0;
+  document.getElementById('phone-viewport').addEventListener('scroll', function () {
+    lastPhoneScrollTs = Date.now();
+  }, { passive: true });
+
+  function mergeRecentCalls(recentArr) {
+    if (!Array.isArray(recentArr) || !recentArr.length) return;
+    const sinceScroll = Date.now() - lastPhoneScrollTs;
+    if (sinceScroll < 200) {
+      clearTimeout(deferredMergeTimer);
+      deferredMergeTimer = setTimeout(function () { mergeRecentCalls(recentArr); }, 220);
+      return;
+    }
+    const byPhone = state.contactsByPhone || {};
+    const incomingMap = Object.create(null);
+    const mapped = recentArr.map(function (c) {
+      const num = cleanPhone(c.number || c.phone || '');
+      const pk = phoneKey(num);
+      const matchedContact = pk ? byPhone[pk] : null;
+      const id = String(c.id || Math.random());
+      const item = {
+        id: id,
+        name: matchedContact ? matchedContact.name : (c.name || num),
+        phone: num,
+        type: c.type || 'incoming',
+        date: Number(c.date) || 0,
+        duration: Number(c.duration) || 0,
+        ringTime: Number(c.ringTime) || 0,
+        sim: Number(c.sim) || 1,
+        rec: state.recByCallId[id] || null
+      };
+      incomingMap[id] = true;
+      return item;
+    });
+
+    const rest = state.calls.filter(function (c) {
+      if (String(c.id).startsWith('pending_')) return false;
+      return !incomingMap[c.id];
+    });
+    const combined = mapped.concat(rest);
+    combined.sort(function (a, b) { return b.date - a.date; });
+    state.calls = combined;
+
+    if (state.pendingCall && (Date.now() - state.pendingCall.date) < 25000) {
+      const pPk = phoneKey(state.pendingCall.phone);
+      const committed = state.calls.slice(0, 8).some(function (c) {
+        return pPk && phoneKey(c.phone) === pPk && c.date >= (state.pendingCall.date - 8000);
+      });
+      if (committed) state.pendingCall = null;
+      else state.calls.unshift(state.pendingCall);
+    } else {
+      state.pendingCall = null;
+    }
+
+    state.statsDirty = true;
+    renderPhoneList(false);
+    if (document.getElementById('contact-detail').classList.contains('open') && state.currentContact) {
+      openContactDetail(state.currentContact, true);
+    }
+    if (state.activeTab === 'stats') {
+      renderStats();
+      state.statsDirty = false;
+    }
+  }
+
   /* ==================== VIRTUAL LISTS SETUP ==================== */
   const phoneVList = new RecycledVirtualList({
     viewport: document.getElementById('phone-viewport'),
@@ -3156,15 +3237,17 @@ body.dark #toast {
       const el = document.createElement('div');
       el.className = 'v-row';
       el.innerHTML =
+        '<div class="sec-row day-hdr" style="display:none"></div>' +
         '<div class="row-swipe-bg">' +
           '<div class="swipe-side call"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span class="sw-c"></span></div>' +
           '<div class="swipe-side wa"><span class="sw-w"></span><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12.03 2C6.5 2 2 6.48 2 12c0 1.95.56 3.77 1.52 5.31L2 22l4.84-1.48A9.96 9.96 0 0 0 12.03 22C17.55 22 22 17.52 22 12S17.55 2 12.03 2z"/></svg></div>' +
         '</div>' +
         '<div class="row-fg">' +
-          '<div class="c-av"><img alt="" style="display:none"><span class="c-av-txt"></span></div>' +
+          '<div class="c-av"><img alt="" style="display:none"><span class="c-av-txt">' + PERSON_SVG_LIST + '</span></div>' +
           '<div class="row-main">' +
             '<div class="row-top">' +
               '<span class="row-name"></span>' +
+              '<span class="day-cnt" style="display:none"></span>' +
               '<span class="sim-badge"></span>' +
             '</div>' +
             '<div class="row-sub"><span class="num-ltr r-num"></span><span class="r-dur"></span></div>' +
@@ -3176,42 +3259,76 @@ body.dark #toast {
         '</div>';
       return {
         el: el,
+        sec: el.querySelector('.sec-row'),
+        bg: el.querySelector('.row-swipe-bg'),
         fg: el.querySelector('.row-fg'),
         av: el.querySelector('.c-av'),
         avImg: el.querySelector('.c-av img'),
         avTxt: el.querySelector('.c-av-txt'),
         ico: el.querySelector('.call-ico-sm'),
         name: el.querySelector('.row-name'),
+        cnt: el.querySelector('.day-cnt'),
         sim: el.querySelector('.sim-badge'),
         num: el.querySelector('.r-num'),
         dur: el.querySelector('.r-dur'),
         meta: el.querySelector('.row-meta'),
         swC: el.querySelector('.sw-c'),
-        swW: el.querySelector('.sw-w')
+        swW: el.querySelector('.sw-w'),
+        _lastType: '',
+        _lastPhoto: '',
+        _isHdr: false
       };
     },
     bindSlot: function (slot, item) {
+      if (item.isHeader) {
+        if (!slot._isHdr) {
+          slot.sec.style.display = 'flex';
+          slot.fg.style.display = 'none';
+          slot.bg.style.display = 'none';
+          slot._isHdr = true;
+        }
+        slot.sec.textContent = item.label;
+        return;
+      }
+      if (slot._isHdr) {
+        slot.sec.style.display = 'none';
+        slot.fg.style.display = 'flex';
+        slot.bg.style.display = 'flex';
+        slot._isHdr = false;
+      }
       slot.fg.dataset.phone = item.phone;
       slot.fg.dataset.callId = item.id;
       const pk = phoneKey(item.phone);
       const matchedContact = (pk && state.contactsByPhone[pk]) || { id: '', name: item.name, phone: item.phone };
       const photo = getPhotoEntry(matchedContact);
-      if (photo && photo.thumb) {
-        slot.av.style.background = 'transparent';
-        if (slot.avImg.src !== photo.thumb) slot.avImg.src = photo.thumb;
-        slot.avImg.style.display = 'block';
-        slot.avTxt.style.display = 'none';
-      } else {
-        slot.av.style.background = '';
-        slot.avImg.style.display = 'none';
-        slot.avImg.removeAttribute('src');
-        slot.avTxt.style.display = '';
-        if (!slot.avTxt.firstChild) slot.avTxt.innerHTML = PERSON_SVG_LIST;
+      const pUrl = (photo && photo.thumb) ? photo.thumb : '';
+      if (slot._lastPhoto !== pUrl) {
+        slot._lastPhoto = pUrl;
+        if (pUrl) {
+          slot.av.style.background = 'transparent';
+          slot.avImg.src = pUrl;
+          slot.avImg.style.display = 'block';
+          slot.avTxt.style.display = 'none';
+        } else {
+          slot.av.style.background = '';
+          slot.avImg.style.display = 'none';
+          slot.avImg.removeAttribute('src');
+          slot.avTxt.style.display = '';
+        }
       }
-      slot.ico.className = 'call-ico-sm ' + item.type;
-      slot.ico.innerHTML = callDirSvg(item.type, 13);
+      if (slot._lastType !== item.type) {
+        slot._lastType = item.type;
+        slot.ico.className = 'call-ico-sm ' + item.type;
+        slot.ico.innerHTML = callDirSvg(item.type, 13);
+        slot.name.className = 'row-name' + (item.type === 'missed' ? ' missed' : '');
+      }
       slot.name.textContent = item.name;
-      slot.name.className = 'row-name' + (item.type === 'missed' ? ' missed' : '');
+      if (item.dayCount > 1) {
+        slot.cnt.style.display = 'inline';
+        slot.cnt.textContent = '(' + item.dayCount + ')';
+      } else {
+        slot.cnt.style.display = 'none';
+      }
       slot.sim.textContent = String(item.sim || 1);
       slot.num.textContent = item.phone;
       const d = fmtDur(item.duration);
@@ -3219,7 +3336,7 @@ body.dark #toast {
       if (d) slot.dur.textContent = '• ' + d;
       else if (item.type === 'missed' && rTxt) slot.dur.textContent = '• ' + t('rang_for')(rTxt);
       else slot.dur.textContent = '';
-      slot.meta.textContent = fmtTimeShort(item.date);
+      slot.meta.textContent = item._timeStr || '';
       slot.swC.textContent = t('swipe_call');
       slot.swW.textContent = t('swipe_wa');
     }
@@ -3308,21 +3425,62 @@ body.dark #toast {
   bindDelegatedSwipe(document.getElementById('contacts-viewport'), placeCall, openWhatsApp);
 
   /* ==================== RENDER PHONE LIST ==================== */
+  function fmtDaySectionLabel(ts, todayStart, yestStart, ar) {
+    if (!ts) return ar ? 'سابقًا' : 'Earlier';
+    if (ts >= todayStart) return ar ? 'اليوم' : 'Today';
+    if (ts >= yestStart) return ar ? 'أمس' : 'Yesterday';
+    const d = new Date(ts);
+    return d.toLocaleDateString(ar ? 'ar-EG' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function fmtClockOnly(ts, ar) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    let h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, '0');
+    const pm = h >= 12;
+    h = h % 12 || 12;
+    return ar ? (h + ':' + m + (pm ? ' م' : ' ص')) : (h + ':' + m + (pm ? ' PM' : ' AM'));
+  }
+
   function renderPhoneList(resetScroll) {
     const f = state.phoneFilter;
-    const seen = Object.create(null);
-    const deduped = [];
+    const ar = getLang() === 'ar';
+    const nowDt = new Date();
+    const todayStart = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate()).getTime();
+    const yestStart = todayStart - 86400000;
+
+    const rows = [];
+    let curDayKey = '';
+    let dayPeople = null;
+
     for (let i = 0; i < state.calls.length; i++) {
       const c = state.calls[i];
       if (f === 'recorded') { if (!c.rec) continue; }
       else if (f !== 'all' && c.type !== f) continue;
-      const k = phoneKey(c.phone) || c.phone || c.name;
-      if (seen[k]) continue;
-      seen[k] = true;
-      deduped.push(c);
+
+      const dt = new Date(c.date || 0);
+      const dk = dt.getFullYear() + '-' + dt.getMonth() + '-' + dt.getDate();
+      if (dk !== curDayKey) {
+        curDayKey = dk;
+        dayPeople = Object.create(null);
+        rows.push({ isHeader: true, label: fmtDaySectionLabel(c.date, todayStart, yestStart, ar) });
+      }
+      const pk = phoneKey(c.phone) || c.phone || c.name;
+      if (dayPeople[pk]) {
+        dayPeople[pk].dayCount++;
+      } else {
+        const entry = Object.assign({}, c, {
+          dayCount: 1,
+          _timeStr: fmtClockOnly(c.date, ar)
+        });
+        dayPeople[pk] = entry;
+        rows.push(entry);
+      }
     }
-    document.getElementById('phone-empty').classList.toggle('show', deduped.length === 0);
-    phoneVList.setItems(deduped, !!resetScroll);
+
+    document.getElementById('phone-empty').classList.toggle('show', rows.length === 0);
+    phoneVList.setItems(rows, !!resetScroll);
   }
 
   /* ==================== RENDER CONTACTS LIST + ALPHABET RAIL ==================== */
@@ -4499,6 +4657,7 @@ body.dark #toast {
   /* ==================== NATIVE BACK HANDLER BRIDGE ==================== */
   window.KdialPro = {
     refreshCallLog: reloadCallLogOnly,
+    mergeRecentCalls: mergeRecentCalls,
     closeConfirm: function () {
       if (gcBackdrop.classList.contains('open')) { closeGlassConfirm(false); return true; }
       if (document.getElementById('edit-sheet').classList.contains('open')) { document.getElementById('edit-sheet').classList.remove('open'); return true; }
