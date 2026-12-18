@@ -678,7 +678,8 @@ body.dark .dock {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 44px;
+  height: 54px;
+  flex-shrink: 0;
   padding: 0 6px 10px;
   border-bottom: 1px solid var(--divider);
   margin-bottom: 12px;
@@ -700,6 +701,8 @@ body.dark .dock {
   max-height: 116px;
   overflow-y: auto;
   margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--divider);
   display: none;
   flex-direction: column;
   gap: 6px;
@@ -1066,6 +1069,21 @@ body.dark .dock {
   gap: 5px;
   flex-shrink: 0;
 }
+.cd-more-btn {
+  width: 100%;
+  height: 40px;
+  margin-top: 10px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.cd-more-btn:active { transform: scale(0.98); opacity: 0.85; }
 
 .cd-bottom-bar {
   position: absolute;
@@ -1597,6 +1615,7 @@ body.dark #toast {
 
   <!-- ==================== COLLAPSIBLE DIALPAD ==================== -->
   <div class="dialpad-sheet" id="dialpad-sheet">
+    <div class="dp-t9" id="dp-t9"></div>
     <div class="dp-head">
       <button class="icon-btn" id="dp-add-btn" aria-label="Add">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="17" y1="11" x2="23" y2="11"/></svg>
@@ -1606,7 +1625,6 @@ body.dark #toast {
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
       </button>
     </div>
-    <div class="dp-t9" id="dp-t9"></div>
     <div class="dp-grid" id="dp-grid"></div>
     <div class="dp-actions">
       <button class="dp-side-btn" id="dp-wa-btn" aria-label="WhatsApp" style="color:var(--wa)">
@@ -1971,7 +1989,7 @@ body.dark #toast {
       call_blocking: 'Call Blocking', enable_screening: 'Enable Call Blocker Role', enable_screening_sub: 'Block calls natively while keeping ODialer',
       enable: 'Enable', block_unknown: 'Block Hidden / Unknown', block_unknown_sub: 'Auto-reject private callers',
       blocklist: 'Blocklist', add: 'Add', data_tools: 'Contacts Tools', export_vcf: 'Export Contacts (.vcf)', export_vcf_sub: 'Backup your address book', export: 'Export',
-      not_connected: 'Not connected', no_contact_logs: 'No recent calls with this contact.',
+      not_connected: '0', no_contact_logs: 'No recent calls with this contact.', show_more_calls: function (n) { return 'Show more (' + n + ' left)'; },
       copied: 'Number copied', saved: 'Saved', deleted: 'Contact deleted', blocked: 'Number blocked', unblocked: 'Number unblocked',
       empty_blocklist: 'No blocked numbers yet.',
       confirm_block_title: 'Block Number?', confirm_block_desc: 'Incoming calls from this number will be blocked automatically.',
@@ -2005,7 +2023,7 @@ body.dark #toast {
       call_blocking: 'حظر المكالمات', enable_screening: 'تفعيل خدمة حظر المكالمات', enable_screening_sub: 'حظر حقيقي مع بقاء واجهة ODialer',
       enable: 'تفعيل', block_unknown: 'حظر الأرقام المجهولة', block_unknown_sub: 'رفض المكالمات المخفية تلقائيًا',
       blocklist: 'قائمة الحظر', add: 'إضافة', data_tools: 'أدوات جهات الاتصال', export_vcf: 'تصدير جهات الاتصال (.vcf)', export_vcf_sub: 'نسخة احتياطية لأسمائك', export: 'تصدير',
-      not_connected: 'لم يتم الرد', no_contact_logs: 'لا توجد مكالمات حديثة مع جهة الاتصال هذه.',
+      not_connected: '0', no_contact_logs: 'لا توجد مكالمات حديثة مع جهة الاتصال هذه.', show_more_calls: function (n) { return 'عرض المزيد (متبقي ' + n + ' مكالمة)'; },
       copied: 'تم نسخ الرقم', saved: 'تم الحفظ', deleted: 'تم حذف جهة الاتصال', blocked: 'تم حظر الرقم', unblocked: 'تم إلغاء الحظر',
       empty_blocklist: 'لا توجد أرقام محظورة حاليًا.',
       confirm_block_title: 'حظر هذا الرقم؟', confirm_block_desc: 'سيتم حظر المكالمات الواردة من هذا الرقم تلقائيًا.',
@@ -2123,22 +2141,43 @@ body.dark #toast {
     return r + 's';
   }
 
+  const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const DAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
   function fmtTimeShort(ms) {
     const d = new Date(Number(ms) || 0);
     const now = new Date();
+    const ar = resolvedLang() === 'ar';
     const diffDays = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
     if (diffDays === 0) {
       let hr = d.getHours();
       const mn = String(d.getMinutes()).padStart(2, '0');
-      const ap = hr >= 12 ? 'PM' : 'AM';
+      const ap = ar ? (hr >= 12 ? 'م' : 'ص') : (hr >= 12 ? 'PM' : 'AM');
       hr = hr % 12 || 12;
       return hr + ':' + mn + ' ' + ap;
     }
     if (diffDays > 0 && diffDays < 7) {
-      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      return days[d.getDay()];
+      return (ar ? DAYS_AR : DAYS_EN)[d.getDay()];
     }
-    return (d.getMonth() + 1) + '/' + d.getDate() + '/' + String(d.getFullYear()).slice(-2);
+    const mo = (ar ? MONTHS_AR : MONTHS_EN)[d.getMonth()];
+    const yr = d.getFullYear() !== now.getFullYear() ? (' ' + d.getFullYear()) : '';
+    return d.getDate() + ' ' + mo + yr;
+  }
+
+  function fmtCallDateTimeFull(ms) {
+    const d = new Date(Number(ms) || 0);
+    const ar = resolvedLang() === 'ar';
+    const mo = (ar ? MONTHS_AR : MONTHS_EN)[d.getMonth()];
+    let hr = d.getHours();
+    const mn = String(d.getMinutes()).padStart(2, '0');
+    const sc = String(d.getSeconds()).padStart(2, '0');
+    const ap = ar ? (hr >= 12 ? 'م' : 'ص') : (hr >= 12 ? 'PM' : 'AM');
+    hr = hr % 12 || 12;
+    const datePart = d.getDate() + ' ' + mo + ' ' + d.getFullYear();
+    const timePart = hr + ':' + mn + ':' + sc + ' ' + ap;
+    return datePart + ' • ' + timePart;
   }
 
   let toastTimer = 0;
@@ -2873,33 +2912,53 @@ body.dark #toast {
 
     document.getElementById('cd-calls-badge').textContent = t('calls_upper')(logs.length);
     document.getElementById('cd-ins-total').textContent = String(logs.length);
-    document.getElementById('cd-ins-time').textContent = totalSec > 0 ? fmtDur(totalSec) : t('not_connected');
+    document.getElementById('cd-ins-time').textContent = totalSec > 0 ? fmtDur(totalSec) : '0';
     document.getElementById('cd-ins-missed').textContent = String(missedCnt);
 
-    const logsEl = document.getElementById('cd-logs-list');
-    if (logs.length === 0) {
-      logsEl.innerHTML = '<div style="font-size:13.5px;color:var(--text-sub);padding:6px 0">' + t('no_contact_logs') + '</div>';
-    } else {
-      logsEl.innerHTML = logs.slice(0, 40).map(function (c) {
-        const typeLbl = t(c.type);
-        const durTxt = fmtDur(c.duration);
-        const recBtn = c.rec
-          ? '<button class="cd-play-btn" data-rec-call="' + c.id + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>' + t('play_rec') + '</button>'
-          : '';
-        return '<div class="cd-log-item">' +
-          '<div>' +
-            '<div style="font-size:14px;font-weight:750;color:' + (c.type === 'missed' ? 'var(--red)' : 'var(--text)') + '">' + typeLbl + (durTxt ? ' • ' + durTxt : '') + '</div>' +
-            '<div style="font-size:12px;color:var(--text-sub);margin-top:2px" class="num-ltr">' + fmtTimeShort(c.date) + '</div>' +
-          '</div>' + recBtn +
-        '</div>';
-      }).join('');
-    }
+    state.detailLogs = logs;
+    if (!keepScroll) state.detailLogsShown = 25;
+    else if (!state.detailLogsShown) state.detailLogsShown = 25;
+    renderContactDetailLogs();
 
     if (!keepScroll) document.getElementById('cd-scroll').scrollTop = 0;
     sheet.classList.add('open');
   }
 
+  function renderContactDetailLogs() {
+    const logs = state.detailLogs || [];
+    const shown = state.detailLogsShown || 25;
+    const logsEl = document.getElementById('cd-logs-list');
+    if (logs.length === 0) {
+      logsEl.innerHTML = '<div style="font-size:13.5px;color:var(--text-sub);padding:6px 0">' + t('no_contact_logs') + '</div>';
+      return;
+    }
+    const slice = logs.slice(0, shown);
+    let htmlStr = slice.map(function (c) {
+      const typeLbl = t(c.type);
+      const durTxt = fmtDur(c.duration);
+      const recBtn = c.rec
+        ? '<button class="cd-play-btn" data-rec-call="' + c.id + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>' + t('play_rec') + '</button>'
+        : '';
+      return '<div class="cd-log-item">' +
+        '<div>' +
+          '<div style="font-size:14px;font-weight:750;color:' + (c.type === 'missed' ? 'var(--red)' : 'var(--text)') + '">' + typeLbl + (durTxt ? ' • ' + durTxt : '') + '</div>' +
+          '<div style="font-size:12px;color:var(--text-sub);margin-top:3px">' + fmtCallDateTimeFull(c.date) + '</div>' +
+        '</div>' + recBtn +
+      '</div>';
+    }).join('');
+    if (logs.length > shown) {
+      const rem = logs.length - shown;
+      htmlStr += '<button class="cd-more-btn" id="cd-logs-more-btn">' + t('show_more_calls')(rem) + '</button>';
+    }
+    logsEl.innerHTML = htmlStr;
+  }
+
   document.getElementById('cd-logs-list').addEventListener('click', function (e) {
+    if (e.target.closest('#cd-logs-more-btn')) {
+      state.detailLogsShown = (state.detailLogsShown || 25) + 30;
+      renderContactDetailLogs();
+      return;
+    }
     const btn = e.target.closest('.cd-play-btn');
     if (!btn) return;
     const rec = state.recByCallId[btn.getAttribute('data-rec-call')];
@@ -3044,10 +3103,20 @@ body.dark #toast {
       if (state.editPhotoRemoved) setPhotoEntry(target, null);
       else if (state.editPhotoTemp) setPhotoEntry(target, state.editPhotoTemp);
     } else {
-      const id = 'new_' + Date.now();
+      let sysId = '';
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.saveContactToSystem === 'function') {
+          const resRaw = window.AndroidBridge.saveContactToSystem(finalName, phone);
+          const resObj = JSON.parse(resRaw || '{}');
+          if (resObj && resObj.ok && resObj.id) sysId = String(resObj.id);
+        }
+      } catch (_) {}
+      const id = sysId || ('new_' + Date.now());
       target = { id: id, name: finalName, phone: phone, starred: false };
-      state.overrides[id] = { name: finalName, phone: phone, starred: false };
-      writeJson(LS.OVERRIDES, state.overrides);
+      if (!sysId) {
+        state.overrides[id] = { name: finalName, phone: phone, starred: false };
+        writeJson(LS.OVERRIDES, state.overrides);
+      }
       if (state.editPhotoTemp) setPhotoEntry(target, state.editPhotoTemp);
       state.contacts.push(target);
       state.contacts.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }); });
@@ -3184,10 +3253,43 @@ body.dark #toast {
   }, { passive: true });
   document.getElementById('dp-grid').addEventListener('touchend', function () { clearTimeout(zeroTimer); }, { passive: true });
 
-  document.getElementById('dp-back-btn').addEventListener('click', function () {
-    state.dialInput = state.dialInput.slice(0, -1);
-    updateDialpadUI();
+  let delHoldTimer = 0;
+  let delRepeatInt = 0;
+  let delTouchTs = 0;
+  function stopDelHold() {
+    clearTimeout(delHoldTimer);
+    clearInterval(delRepeatInt);
+    delHoldTimer = 0;
+    delRepeatInt = 0;
+  }
+  function startDelHold() {
+    stopDelHold();
+    if (state.dialInput) {
+      state.dialInput = state.dialInput.slice(0, -1);
+      updateDialpadUI();
+    }
+    delHoldTimer = setTimeout(function () {
+      delRepeatInt = setInterval(function () {
+        if (!state.dialInput) { stopDelHold(); return; }
+        state.dialInput = state.dialInput.slice(0, -1);
+        updateDialpadUI();
+      }, 60);
+    }, 300);
+  }
+  const dpBackBtn = document.getElementById('dp-back-btn');
+  dpBackBtn.addEventListener('touchstart', function (e) {
+    delTouchTs = Date.now();
+    startDelHold();
+  }, { passive: true });
+  dpBackBtn.addEventListener('touchend', stopDelHold, { passive: true });
+  dpBackBtn.addEventListener('touchcancel', stopDelHold, { passive: true });
+  dpBackBtn.addEventListener('mousedown', function () {
+    if (Date.now() - delTouchTs < 500) return;
+    startDelHold();
   });
+  dpBackBtn.addEventListener('mouseup', stopDelHold);
+  dpBackBtn.addEventListener('mouseleave', stopDelHold);
+
   document.getElementById('dp-t9').addEventListener('click', function (e) {
     const item = e.target.closest('.dp-t9-item');
     if (item) placeCall(item.getAttribute('data-p'));
@@ -3204,11 +3306,9 @@ body.dark #toast {
   });
   document.getElementById('dp-add-btn').addEventListener('click', function () {
     if (!state.dialInput) return;
-    if (window.AndroidBridge && typeof window.AndroidBridge.openNativeAddContact === 'function') {
-      window.AndroidBridge.openNativeAddContact(state.dialInput);
-    } else {
-      openEditSheet(null, state.dialInput);
-    }
+    const num = state.dialInput;
+    closeDialpad();
+    openEditSheet(null, num);
   });
 
   // Auto-hide dialpad when touching/scrolling phone list
@@ -3217,7 +3317,7 @@ body.dark #toast {
   }, { passive: true });
 
   /* ==================== CLIPBOARD BANNER ==================== */
-  function checkClipboard() {
+  function readClipboardPhone() {
     let txt = '';
     try {
       if (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === 'function') {
@@ -3225,9 +3325,14 @@ body.dark #toast {
       }
     } catch (_) {}
     const cleaned = cleanPhone(txt);
+    return (cleaned.length >= 6 && cleaned.length <= 18) ? cleaned : '';
+  }
+
+  function checkClipboard() {
+    const cleaned = readClipboardPhone();
     const banner = document.getElementById('paste-banner');
-    if (cleaned.length >= 6 && cleaned.length <= 18) {
-      state.clipboardNum = cleaned;
+    state.clipboardNum = cleaned;
+    if (cleaned && cleaned !== state.dismissedClip) {
       document.getElementById('paste-banner-num').textContent = cleaned;
       banner.classList.add('show');
     } else {
@@ -3238,12 +3343,26 @@ body.dark #toast {
   }
 
   document.getElementById('paste-banner').addEventListener('click', function () {
-    if (state.clipboardNum) openDialpad(state.clipboardNum);
+    const num = state.clipboardNum;
+    if (!num) return;
+    state.dismissedClip = num;
+    document.getElementById('paste-banner').classList.remove('show');
+    phoneVList.updateMetrics();
+    phoneVList.renderNow();
+    openDialpad(num);
   });
   document.getElementById('btn-paste-quick').addEventListener('click', function () {
-    checkClipboard();
-    if (state.clipboardNum) openDialpad(state.clipboardNum);
-    else openDialpad('');
+    const num = readClipboardPhone();
+    if (num) {
+      state.clipboardNum = num;
+      state.dismissedClip = num;
+      document.getElementById('paste-banner').classList.remove('show');
+      phoneVList.updateMetrics();
+      phoneVList.renderNow();
+      openDialpad(num);
+    } else {
+      openDialpad('');
+    }
   });
 
   /* ==================== ANALYTICS DASHBOARD ==================== */
