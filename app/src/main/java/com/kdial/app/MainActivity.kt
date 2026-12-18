@@ -25,10 +25,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private val PERM_REQ = 1001
+    private val REALME_TS_REGEX = Regex("-(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(?:\\D|$)")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +38,8 @@ class MainActivity : Activity() {
         webView = WebView(this)
         setContentView(webView)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        webView.setBackgroundColor(Color.parseColor("#F5F7FA"))
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
 
         val ws = webView.settings
         ws.javaScriptEnabled = true
@@ -48,10 +52,17 @@ class MainActivity : Activity() {
         ws.allowUniversalAccessFromFileURLs = true
         ws.mediaPlaybackRequiresUserGesture = false
         ws.cacheMode = WebSettings.LOAD_DEFAULT
+        @Suppress("DEPRECATION")
+        ws.setRenderPriority(WebSettings.RenderPriority.HIGH)
 
-        webView.webViewClient = WebViewClient()
         webView.webChromeClient = WebChromeClient()
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                injectNativePolish()
+            }
+        }
 
         // Apply Edge-to-Edge & 120Hz safely AFTER view attaches (ColorOS-safe)
         webView.post {
@@ -81,6 +92,33 @@ class MainActivity : Activity() {
         webView.loadUrl("file:///android_asset/www/index.html")
     }
 
+    private fun injectNativePolish() {
+        val js = """
+            (function(){
+              try {
+                document.querySelectorAll('.toast, #toast').forEach(function(t){
+                  t.classList.remove('show');
+                  t.textContent = '';
+                  t.style.opacity = '0';
+                  t.style.pointerEvents = 'none';
+                });
+                var old = document.getElementById('kdial-native-polish');
+                if (old) old.remove();
+                var st = document.createElement('style');
+                st.id = 'kdial-native-polish';
+                st.textContent = [
+                  '.glass-header-wrap { padding-top: 38px !important; backdrop-filter: blur(10px) saturate(165%) !important; -webkit-backdrop-filter: blur(10px) saturate(165%) !important; }',
+                  '.dock, .dock.glass-strong { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
+                  '.v-viewport { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; transform: translateZ(0); }',
+                  '.v-row, .row-wrap { contain: layout style; }'
+                ].join('\n');
+                document.head.appendChild(st);
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        try { webView.evaluateJavascript(js, null) } catch (_: Throwable) {}
+    }
+
     private fun requestHighRefreshRate() {
         try {
             @Suppress("DEPRECATION")
@@ -89,6 +127,9 @@ class MainActivity : Activity() {
             if (bestMode != null) {
                 val lp = window.attributes
                 lp.preferredDisplayModeId = bestMode.modeId
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    lp.preferredRefreshRate = bestMode.refreshRate
+                }
                 window.attributes = lp
             }
         } catch (_: Throwable) {}
@@ -133,6 +174,23 @@ class MainActivity : Activity() {
             }
         } catch (_: Throwable) {
             super.onBackPressed()
+        }
+    }
+
+    private fun parseRealmeTimestamp(fileName: String, fallbackMs: Long): Long {
+        val m = REALME_TS_REGEX.find(fileName) ?: return fallbackMs
+        return try {
+            val yy = m.groupValues[1].toInt()
+            val mm = m.groupValues[2].toInt() - 1
+            val dd = m.groupValues[3].toInt()
+            val hh = m.groupValues[4].toInt()
+            val min = m.groupValues[5].toInt()
+            val cal = Calendar.getInstance()
+            cal.set(2000 + yy, mm, dd, hh, min, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            cal.timeInMillis
+        } catch (_: Throwable) {
+            fallbackMs
         }
     }
 
@@ -248,12 +306,23 @@ class MainActivity : Activity() {
             if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) return "[]"
             val arr = JSONArray()
             try {
-                val proj = arrayOf(
-                    MediaStore.Audio.Media._ID,
-                    MediaStore.Audio.Media.DISPLAY_NAME,
-                    MediaStore.Audio.Media.DATE_MODIFIED,
-                    MediaStore.Audio.Media.DURATION
-                )
+                val hasRelPath = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                val proj = if (hasRelPath) {
+                    arrayOf(
+                        MediaStore.Audio.Media._ID,
+                        MediaStore.Audio.Media.DISPLAY_NAME,
+                        MediaStore.Audio.Media.DATE_MODIFIED,
+                        MediaStore.Audio.Media.DURATION,
+                        MediaStore.Audio.Media.RELATIVE_PATH
+                    )
+                } else {
+                    arrayOf(
+                        MediaStore.Audio.Media._ID,
+                        MediaStore.Audio.Media.DISPLAY_NAME,
+                        MediaStore.Audio.Media.DATE_MODIFIED,
+                        MediaStore.Audio.Media.DURATION
+                    )
+                }
                 contentResolver.query(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     proj,
@@ -266,15 +335,23 @@ class MainActivity : Activity() {
                         val id = c.getLong(0)
                         val name = c.getString(1) ?: continue
                         val dateSec = c.getLong(2)
-                        val dur = c.getLong(3)
-                        if (!name.contains("-") && !name.lowercase().contains("call") && !name.lowercase().contains("rec")) continue
+                        val durMs = c.getLong(3)
+                        val relPath = if (hasRelPath) (c.getString(4) ?: "").lowercase() else ""
+                        val lower = name.lowercase()
+                        val isCallRec = relPath.contains("record") ||
+                            REALME_TS_REGEX.containsMatchIn(name) ||
+                            lower.contains("call") ||
+                            lower.contains("rec")
+                        if (!isCallRec) continue
                         count++
+                        val tsMs = parseRealmeTimestamp(name, dateSec * 1000L)
                         val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                         val obj = JSONObject()
                         obj.put("name", name)
                         obj.put("uri", uri.toString())
-                        obj.put("date", dateSec * 1000L)
-                        obj.put("duration", dur / 1000L)
+                        obj.put("date", tsMs)
+                        obj.put("timestamp", tsMs)
+                        obj.put("duration", durMs / 1000L)
                         arr.put(obj)
                     }
                 }
