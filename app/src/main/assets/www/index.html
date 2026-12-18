@@ -1062,6 +1062,7 @@ body.dark .dock {
 .call-ico-sm.outgoing { background: var(--green-soft); color: var(--green-dark); }
 .call-ico-sm.incoming { background: var(--accent-soft); color: var(--accent); }
 .call-ico-sm.missed { background: var(--red-soft); color: var(--red); }
+.call-ico-sm.declined { background: rgba(148, 163, 184, 0.18); color: var(--text-sub); }
 
 .cd-log-item {
   display: flex;
@@ -1089,6 +1090,7 @@ body.dark .dock {
 .cd-log-ico.outgoing { background: var(--green-soft); color: var(--green-dark); }
 .cd-log-ico.incoming { background: var(--accent-soft); color: var(--accent); }
 .cd-log-ico.missed { background: var(--red-soft); color: var(--red); }
+.cd-log-ico.declined { background: rgba(148, 163, 184, 0.18); color: var(--text-sub); }
 .cd-log-item:last-child { border-bottom: none; }
 .cd-play-btn {
   height: 32px;
@@ -2023,7 +2025,7 @@ body.dark #toast {
       call_blocking: 'Call Blocking', enable_screening: 'Enable Call Blocker Role', enable_screening_sub: 'Block calls natively while keeping ODialer',
       enable: 'Enable', block_unknown: 'Block Hidden / Unknown', block_unknown_sub: 'Auto-reject private callers',
       blocklist: 'Blocklist', add: 'Add', data_tools: 'Contacts Tools', export_vcf: 'Export Contacts (.vcf)', export_vcf_sub: 'Backup your address book', export: 'Export',
-      not_connected: '0', no_contact_logs: 'No recent calls with this contact.', show_more_calls: function (n) { return 'Show more (' + n + ' left)'; },
+      declined: 'Declined', not_conn_call: 'Not connected', rang_for: function (d) { return 'Rang for ' + d; }, not_connected: '0', no_contact_logs: 'No recent calls with this contact.', show_more_calls: function (n) { return 'Show more (' + n + ' left)'; },
       copied: 'Number copied', saved: 'Saved', deleted: 'Contact deleted', blocked: 'Number blocked', unblocked: 'Number unblocked',
       empty_blocklist: 'No blocked numbers yet.',
       confirm_block_title: 'Block Number?', confirm_block_desc: 'Incoming calls from this number will be blocked automatically.',
@@ -2057,7 +2059,7 @@ body.dark #toast {
       call_blocking: 'حظر المكالمات', enable_screening: 'تفعيل خدمة حظر المكالمات', enable_screening_sub: 'حظر حقيقي مع بقاء واجهة ODialer',
       enable: 'تفعيل', block_unknown: 'حظر الأرقام المجهولة', block_unknown_sub: 'رفض المكالمات المخفية تلقائيًا',
       blocklist: 'قائمة الحظر', add: 'إضافة', data_tools: 'أدوات جهات الاتصال', export_vcf: 'تصدير جهات الاتصال (.vcf)', export_vcf_sub: 'نسخة احتياطية لأسمائك', export: 'تصدير',
-      not_connected: '0', no_contact_logs: 'لا توجد مكالمات حديثة مع جهة الاتصال هذه.', show_more_calls: function (n) { return 'عرض المزيد (متبقي ' + n + ' مكالمة)'; },
+      declined: 'مرفوضة', not_conn_call: 'لم يتم الاتصال', rang_for: function (d) { return 'رنّت ' + d; }, not_connected: '0', no_contact_logs: 'لا توجد مكالمات حديثة مع جهة الاتصال هذه.', show_more_calls: function (n) { return 'عرض المزيد (متبقي ' + n + ' مكالمة)'; },
       copied: 'تم نسخ الرقم', saved: 'تم الحفظ', deleted: 'تم حذف جهة الاتصال', blocked: 'تم حظر الرقم', unblocked: 'تم إلغاء الحظر',
       empty_blocklist: 'لا توجد أرقام محظورة حاليًا.',
       confirm_block_title: 'حظر هذا الرقم؟', confirm_block_desc: 'سيتم حظر المكالمات الواردة من هذا الرقم تلقائيًا.',
@@ -2167,12 +2169,42 @@ body.dark #toast {
   function fmtDur(sec) {
     const s = Math.max(0, Math.floor(Number(sec) || 0));
     if (s === 0) return '';
+    const ar = getLang() === 'ar';
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     const r = s % 60;
-    if (h > 0) return h + 'h ' + m + 'm';
-    if (m > 0) return m + 'm ' + r + 's';
-    return r + 's';
+    if (ar) {
+      if (h > 0) return h + ' س ' + m + ' د';
+      if (m > 0) return m + ' د' + (r > 0 ? (' ' + r + ' ث') : '');
+      return r + ' ث';
+    }
+    if (h > 0) return h + ' h ' + m + ' min';
+    if (m > 0) return m + ' min' + (r > 0 ? (' ' + r + ' s') : '');
+    return r + ' s';
+  }
+
+  function callDirSvg(type, size) {
+    if (type === 'outgoing') {
+      return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>';
+    }
+    if (type === 'declined') {
+      return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
+    }
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg>';
+  }
+
+  function fmtCallStatusLine(c) {
+    const lbl = t(c.type) || c.type;
+    const durTxt = fmtDur(c.duration);
+    const ringTxt = fmtDur(c.ringTime);
+    if (c.type === 'missed') {
+      return ringTxt ? (lbl + ' (' + t('rang_for')(ringTxt) + ')') : lbl;
+    }
+    if (c.type === 'declined') {
+      return lbl + ' (' + t('not_conn_call') + ')';
+    }
+    if (durTxt) return lbl + ' • ' + durTxt;
+    return lbl + ' (' + t('not_conn_call') + ')';
   }
 
   const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -2616,6 +2648,7 @@ body.dark #toast {
         type: c.type || 'incoming',
         date: Number(c.date) || 0,
         duration: Number(c.duration) || 0,
+        ringTime: Number(c.ringTime) || 0,
         sim: Number(c.sim) || 1,
         rec: null
       };
@@ -2713,16 +2746,17 @@ body.dark #toast {
         slot.avTxt.textContent = getInitials(item.name);
       }
       slot.ico.className = 'call-ico-sm ' + item.type;
-      slot.ico.innerHTML = item.type === 'outgoing'
-        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>'
-        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg>';
+      slot.ico.innerHTML = callDirSvg(item.type, 13);
       slot.name.textContent = item.name;
       slot.name.className = 'row-name' + (item.type === 'missed' ? ' missed' : '');
       slot.rec.style.display = item.rec ? 'inline-flex' : 'none';
       slot.sim.textContent = String(item.sim || 1);
       slot.num.textContent = item.phone;
       const d = fmtDur(item.duration);
-      slot.dur.textContent = d ? ('• ' + d) : '';
+      const rTxt = fmtDur(item.ringTime);
+      if (d) slot.dur.textContent = '• ' + d;
+      else if (item.type === 'missed' && rTxt) slot.dur.textContent = '• ' + t('rang_for')(rTxt);
+      else slot.dur.textContent = '';
       slot.meta.textContent = fmtTimeShort(item.date);
       slot.swC.textContent = t('swipe_call');
       slot.swW.textContent = t('swipe_wa');
@@ -3008,19 +3042,16 @@ body.dark #toast {
     }
     const slice = logs.slice(0, shown);
     let htmlStr = slice.map(function (c) {
-      const typeLbl = t(c.type);
-      const durTxt = fmtDur(c.duration);
+      const statusLine = fmtCallStatusLine(c);
       const recBtn = c.rec
         ? '<button class="cd-play-btn" data-rec-call="' + c.id + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>' + t('play_rec') + '</button>'
         : '';
-      const dirSvg = c.type === 'outgoing'
-        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>'
-        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg>';
+      const dirSvg = callDirSvg(c.type, 15);
       return '<div class="cd-log-item">' +
         '<div class="cd-log-left">' +
           '<div class="cd-log-ico ' + c.type + '">' + dirSvg + '</div>' +
           '<div>' +
-            '<div style="font-size:14px;font-weight:750;color:' + (c.type === 'missed' ? 'var(--red)' : 'var(--text)') + '">' + typeLbl + (durTxt ? ' • ' + durTxt : '') + '</div>' +
+            '<div style="font-size:14px;font-weight:750;color:' + (c.type === 'missed' ? 'var(--red)' : 'var(--text)') + '">' + statusLine + '</div>' +
             '<div style="font-size:12px;color:var(--text-sub);margin-top:3px">' + fmtCallDateTimeFull(c.date) + '</div>' +
           '</div>' +
         '</div>' + recBtn +
