@@ -348,6 +348,7 @@ body.dark .glass-header {
   position: absolute;
   inset: 0;
   display: flex;
+  direction: ltr;
   align-items: center;
   justify-content: space-between;
   pointer-events: none;
@@ -2698,6 +2699,30 @@ body.dark #toast {
   function placeCall(num) {
     const clean = cleanPhone(num);
     if (!clean) return;
+    // Optimistic instant prepend so the called person jumps to the top immediately
+    const pk = phoneKey(clean);
+    const matched = (pk && state.contactsByPhone[pk]) || null;
+    const optimistic = {
+      id: 'pending_' + Date.now(),
+      name: matched ? matched.name : clean,
+      phone: clean,
+      type: 'outgoing',
+      date: Date.now(),
+      duration: 0,
+      ringTime: 0,
+      sim: 1,
+      rec: null
+    };
+    state.pendingCall = optimistic;
+    state.calls.unshift(optimistic);
+    state.statsDirty = true;
+    renderPhoneList(false);
+    phoneVList.forceRefresh();
+    if (document.getElementById('contact-detail').classList.contains('open') && state.currentContact) {
+      if (phoneKey(state.currentContact.phone) === pk) {
+        openContactDetail(state.currentContact, true);
+      }
+    }
     if (window.AndroidBridge && typeof window.AndroidBridge.placeCall === 'function') {
       window.AndroidBridge.placeCall(clean);
     } else {
@@ -3077,6 +3102,20 @@ body.dark #toast {
       return item;
     });
 
+    if (state.pendingCall && (Date.now() - state.pendingCall.date) < 25000) {
+      const pPk = phoneKey(state.pendingCall.phone);
+      const committed = state.calls.slice(0, 8).some(function (c) {
+        return pPk && phoneKey(c.phone) === pPk && c.date >= (state.pendingCall.date - 8000);
+      });
+      if (committed) {
+        state.pendingCall = null;
+      } else {
+        state.calls.unshift(state.pendingCall);
+      }
+    } else {
+      state.pendingCall = null;
+    }
+
     state.statsDirty = true;
     renderPhoneList(false);
     phoneVList.forceRefresh();
@@ -3113,7 +3152,6 @@ body.dark #toast {
           '<div class="row-main">' +
             '<div class="row-top">' +
               '<span class="row-name"></span>' +
-              '<span class="rec-badge" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/></svg></span>' +
               '<span class="sim-badge"></span>' +
             '</div>' +
             '<div class="row-sub"><span class="num-ltr r-num"></span><span class="r-dur"></span></div>' +
@@ -3131,7 +3169,6 @@ body.dark #toast {
         avTxt: el.querySelector('.c-av-txt'),
         ico: el.querySelector('.call-ico-sm'),
         name: el.querySelector('.row-name'),
-        rec: el.querySelector('.rec-badge'),
         sim: el.querySelector('.sim-badge'),
         num: el.querySelector('.r-num'),
         dur: el.querySelector('.r-dur'),
@@ -3162,7 +3199,6 @@ body.dark #toast {
       slot.ico.innerHTML = callDirSvg(item.type, 13);
       slot.name.textContent = item.name;
       slot.name.className = 'row-name' + (item.type === 'missed' ? ' missed' : '');
-      slot.rec.style.display = item.rec ? 'inline-flex' : 'none';
       slot.sim.textContent = String(item.sim || 1);
       slot.num.textContent = item.phone;
       const d = fmtDur(item.duration);
@@ -3261,13 +3297,19 @@ body.dark #toast {
   /* ==================== RENDER PHONE LIST ==================== */
   function renderPhoneList(resetScroll) {
     const f = state.phoneFilter;
-    const filtered = state.calls.filter(function (c) {
-      if (f === 'all') return true;
-      if (f === 'recorded') return !!c.rec;
-      return c.type === f;
-    });
-    document.getElementById('phone-empty').classList.toggle('show', filtered.length === 0);
-    phoneVList.setItems(filtered, !!resetScroll);
+    const seen = Object.create(null);
+    const deduped = [];
+    for (let i = 0; i < state.calls.length; i++) {
+      const c = state.calls[i];
+      if (f === 'recorded') { if (!c.rec) continue; }
+      else if (f !== 'all' && c.type !== f) continue;
+      const k = phoneKey(c.phone) || c.phone || c.name;
+      if (seen[k]) continue;
+      seen[k] = true;
+      deduped.push(c);
+    }
+    document.getElementById('phone-empty').classList.toggle('show', deduped.length === 0);
+    phoneVList.setItems(deduped, !!resetScroll);
   }
 
   /* ==================== RENDER CONTACTS LIST + ALPHABET RAIL ==================== */
@@ -3936,9 +3978,10 @@ body.dark #toast {
     if (hdr && hdr.offsetHeight > 60) scroller.style.paddingTop = (hdr.offsetHeight + 16) + 'px';
 
     const ar = getLang() === 'ar';
-    const now = Date.now();
+    const nowDt = new Date();
+    const todayStart = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate()).getTime();
     const p = state.statsPeriod;
-    const cutoff = p === 'all' ? 0 : (now - Number(p) * 86400000);
+    const cutoff = p === 'all' ? 0 : (todayStart - (Math.max(1, Number(p)) - 1) * 86400000);
     const list = cutoff ? state.calls.filter(function (c) { return c.date >= cutoff; }) : state.calls;
 
     document.getElementById('stats-analyzed').textContent = t('calls_analyzed')(list.length);
@@ -3995,7 +4038,7 @@ body.dark #toast {
     const avgCallSec = connectedC ? Math.round(totalSec / connectedC) : 0;
     const avgDaySec = Math.round(totalSec / spanDays);
     const avgCallsDay = (list.length / spanDays).toFixed(1).replace(/\.0$/, '');
-    const answered = list.length - misC - decC;
+    const answered = connectedC;
     const rate = list.length ? Math.round((answered / list.length) * 100) : 0;
     const recPct = connectedC ? Math.round((recC / connectedC) * 100) : 0;
     const uniqueCount = Object.keys(byPerson).length;
