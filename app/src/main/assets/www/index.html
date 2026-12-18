@@ -126,17 +126,28 @@ button {
 .view {
   position: absolute;
   inset: 0;
+  z-index: 1;
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
-  contain: layout style;
+  contain: layout style paint;
 }
 
 .view.active {
+  z-index: 2;
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
+}
+
+.view:not(.active) .glass-header {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#view-stats:not(.active) {
+  display: none;
 }
 
 /* ==================== LIQUID GLASS FLOATING HEADER CANOPY ==================== */
@@ -2424,9 +2435,8 @@ body.dark #toast {
 
   function applyI18n() {
     const lang = getLang();
-    const isAr = lang === 'ar';
     document.documentElement.lang = lang;
-    document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+    document.documentElement.dir = 'ltr';
 
     document.querySelectorAll('[data-i18n]').forEach(function (el) {
       const k = el.getAttribute('data-i18n');
@@ -2435,12 +2445,6 @@ body.dark #toast {
     });
     const searchInp = document.getElementById('contacts-search');
     if (searchInp) searchInp.placeholder = t('search');
-
-    // Flip back chevron in RTL
-    const flip = isAr ? 'scaleX(-1)' : '';
-    document.querySelectorAll('#cd-back-btn svg, #settings-close-btn svg').forEach(function (s) {
-      s.style.transform = flip;
-    });
   }
 
   /* ==================== HELPERS ==================== */
@@ -2502,9 +2506,11 @@ body.dark #toast {
     const m = Math.floor((s % 3600) / 60);
     const r = s % 60;
     if (ar) {
-      if (h > 0) return h + ' س' + (m > 0 ? (' ' + m + ' د') : '');
-      if (m > 0) return m + ' د' + (r > 0 ? (' ' + r + ' ث') : '');
-      return r + ' ث';
+      let out = '';
+      if (h > 0) out = h + ' س' + (m > 0 ? (' ' + m + ' د') : '');
+      else if (m > 0) out = m + ' د' + (r > 0 ? (' ' + r + ' ث') : '');
+      else out = r + ' ث';
+      return '\u2067' + out + '\u2069';
     }
     if (h > 0) return h + ' h' + (m > 0 ? (' ' + m + ' min') : '');
     if (m > 0) return m + ' min' + (r > 0 ? (' ' + r + ' s') : '');
@@ -2958,6 +2964,41 @@ body.dark #toast {
     viewport.addEventListener('touchcancel', finish, { passive: true });
   }
 
+  function buildRecBuckets(rawRecs) {
+    const buckets = Object.create(null);
+    for (let i = 0; i < rawRecs.length; i++) {
+      const r = rawRecs[i];
+      const ts = Number(r.date || r.timestamp || 0);
+      const day = Math.floor(ts / 86400000);
+      const entry = { r: r, ts: ts, rn: String(r.name || '').toLowerCase() };
+      if (!buckets[day]) buckets[day] = [];
+      buckets[day].push(entry);
+    }
+    return buckets;
+  }
+
+  function findMatchingRec(buckets, item, pk) {
+    if (item.duration <= 0 || !item.date) return null;
+    const day = Math.floor(item.date / 86400000);
+    const lowName = item.name.toLowerCase();
+    let best = null, bestDiff = 180000;
+    for (let d = day - 1; d <= day + 1; d++) {
+      const arr = buckets[d];
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const e = arr[i];
+        const diff = Math.abs(e.ts - item.date);
+        if (diff < bestDiff) {
+          if (diff < 75000 || (lowName.length >= 2 && e.rn.includes(lowName)) || (pk && e.rn.includes(pk))) {
+            bestDiff = diff;
+            best = e.r;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   /* ==================== LOAD DATA & MATCH REALME RECORDINGS ==================== */
   function loadAllData() {
     let rawContacts = [];
@@ -3007,9 +3048,10 @@ body.dark #toast {
     state.contacts = contacts;
     state.contactsByPhone = byPhone;
 
-    // Match Realme recordings to calls by timestamp proximity (+/- 180s) & name
+    // Fast O(N) day-bucketed Realme recording matching
     state.recordings = rawRecs;
     state.recByCallId = {};
+    const recBuckets = buildRecBuckets(rawRecs);
     state.calls = rawCalls.map(function (c) {
       const num = cleanPhone(c.number || c.phone || '');
       const pk = phoneKey(num);
@@ -3025,25 +3067,10 @@ body.dark #toast {
         sim: Number(c.sim) || 1,
         rec: null
       };
-      if (item.duration > 0 && rawRecs.length > 0) {
-        let best = null, bestDiff = 180000;
-        const lowName = item.name.toLowerCase();
-        for (let i = 0; i < rawRecs.length; i++) {
-          const r = rawRecs[i];
-          const rTs = Number(r.date || r.timestamp || 0);
-          const diff = Math.abs(rTs - item.date);
-          if (diff < bestDiff) {
-            const rn = String(r.name || '').toLowerCase();
-            if (diff < 75000 || (lowName.length >= 2 && rn.includes(lowName)) || (pk && rn.includes(pk))) {
-              bestDiff = diff;
-              best = r;
-            }
-          }
-        }
-        if (best) {
-          item.rec = best;
-          state.recByCallId[item.id] = best;
-        }
+      const best = rawRecs.length ? findMatchingRec(recBuckets, item, pk) : null;
+      if (best) {
+        item.rec = best;
+        state.recByCallId[item.id] = best;
       }
       return item;
     });
@@ -3064,6 +3091,7 @@ body.dark #toast {
     const byPhone = state.contactsByPhone || {};
     state.recordings = rawRecs;
     state.recByCallId = {};
+    const recBuckets = buildRecBuckets(rawRecs);
     state.calls = rawCalls.map(function (c) {
       const num = cleanPhone(c.number || c.phone || '');
       const pk = phoneKey(num);
@@ -3079,25 +3107,10 @@ body.dark #toast {
         sim: Number(c.sim) || 1,
         rec: null
       };
-      if (item.duration > 0 && rawRecs.length > 0) {
-        let best = null, bestDiff = 180000;
-        const lowName = item.name.toLowerCase();
-        for (let i = 0; i < rawRecs.length; i++) {
-          const r = rawRecs[i];
-          const rTs = Number(r.date || r.timestamp || 0);
-          const diff = Math.abs(rTs - item.date);
-          if (diff < bestDiff) {
-            const rn = String(r.name || '').toLowerCase();
-            if (diff < 75000 || (lowName.length >= 2 && rn.includes(lowName)) || (pk && rn.includes(pk))) {
-              bestDiff = diff;
-              best = r;
-            }
-          }
-        }
-        if (best) {
-          item.rec = best;
-          state.recByCallId[item.id] = best;
-        }
+      const best = rawRecs.length ? findMatchingRec(recBuckets, item, pk) : null;
+      if (best) {
+        item.rec = best;
+        state.recByCallId[item.id] = best;
       }
       return item;
     });
@@ -3982,7 +3995,8 @@ body.dark #toast {
     const todayStart = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate()).getTime();
     const p = state.statsPeriod;
     const cutoff = p === 'all' ? 0 : (todayStart - (Math.max(1, Number(p)) - 1) * 86400000);
-    const list = cutoff ? state.calls.filter(function (c) { return c.date >= cutoff; }) : state.calls;
+    const allPeriod = cutoff ? state.calls.filter(function (c) { return c.date >= cutoff; }) : state.calls;
+    const list = allPeriod.filter(function (c) { return c.duration >= 1; });
 
     document.getElementById('stats-analyzed').textContent = t('calls_analyzed')(list.length);
     document.getElementById('stats-total-lbl').textContent = t('total_upper')(list.length);
@@ -4038,8 +4052,8 @@ body.dark #toast {
     const avgCallSec = connectedC ? Math.round(totalSec / connectedC) : 0;
     const avgDaySec = Math.round(totalSec / spanDays);
     const avgCallsDay = (list.length / spanDays).toFixed(1).replace(/\.0$/, '');
-    const answered = connectedC;
-    const rate = list.length ? Math.round((answered / list.length) * 100) : 0;
+    const answered = list.length;
+    const rate = allPeriod.length ? Math.round((answered / allPeriod.length) * 100) : 0;
     const recPct = connectedC ? Math.round((recC / connectedC) * 100) : 0;
     const uniqueCount = Object.keys(byPerson).length;
 
@@ -4054,7 +4068,7 @@ body.dark #toast {
     document.getElementById('kpi-calls').textContent = String(list.length);
     document.getElementById('kpi-calls-sub').textContent = t('per_day')(avgCallsDay);
     document.getElementById('kpi-rate').textContent = rate + '%';
-    document.getElementById('kpi-rate-sub').textContent = t('connected_cnt')(answered);
+    document.getElementById('kpi-rate-sub').textContent = ar ? (answered + ' من ' + allPeriod.length + ' محاولة') : (answered + ' of ' + allPeriod.length + ' attempts');
     document.getElementById('kpi-rec').textContent = String(recC);
     document.getElementById('kpi-rec-sub').textContent = t('of_connected')(recPct);
     document.getElementById('kpi-unique').textContent = String(uniqueCount);
@@ -4515,10 +4529,7 @@ body.dark #toast {
     contactsVList.updateMetrics(); contactsVList.renderNow();
   });
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) {
-      checkClipboard();
-      reloadCallLogOnly();
-    }
+    if (!document.hidden) checkClipboard();
   });
 })();
 </script>
