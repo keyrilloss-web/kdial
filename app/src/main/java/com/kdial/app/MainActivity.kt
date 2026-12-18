@@ -19,6 +19,7 @@ import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -30,6 +31,8 @@ import java.util.Calendar
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private val PERM_REQ = 1001
+    private val FILE_CHOOSER_REQ = 3003
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val REALME_TS_REGEX = Regex("-(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(?:\\D|$)")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +58,30 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         ws.setRenderPriority(WebSettings.RenderPriority.HIGH)
 
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                try {
+                    filePathCallback?.onReceiveValue(null)
+                    filePathCallback = callback
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent.createChooser(intent, "Choose Photo"), FILE_CHOOSER_REQ)
+                    return true
+                } catch (_: Throwable) {
+                    filePathCallback?.onReceiveValue(null)
+                    filePathCallback = null
+                    return false
+                }
+            }
+        }
+
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -113,6 +139,27 @@ class MainActivity : Activity() {
                   '.v-row, .row-wrap { contain: layout style; }'
                 ].join('\n');
                 document.head.appendChild(st);
+
+                function syncHeaderPads() {
+                  document.querySelectorAll('.view').forEach(function(v){
+                    var h = v.querySelector('.glass-header-wrap');
+                    if (!h) return;
+                    var hh = h.offsetHeight;
+                    if (!hh || hh < 40) return;
+                    var targets = v.querySelectorAll('.v-viewport, .stats-scroll, .stats-body, .scroll-area, .scroll-body');
+                    targets.forEach(function(el){
+                      var cur = parseFloat(getComputedStyle(el).paddingTop) || 0;
+                      var want = hh + 14;
+                      if (cur < want) el.style.paddingTop = want + 'px';
+                    });
+                  });
+                }
+                setTimeout(syncHeaderPads, 80);
+                setTimeout(syncHeaderPads, 400);
+                document.addEventListener('click', function(){
+                  setTimeout(syncHeaderPads, 60);
+                }, true);
+                window.addEventListener('resize', syncHeaderPads);
               } catch (e) {}
             })();
         """.trimIndent()
@@ -155,6 +202,24 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FILE_CHOOSER_REQ) {
+            val cb = filePathCallback ?: return
+            filePathCallback = null
+            val results: Array<Uri>? = if (resultCode == RESULT_OK && data != null) {
+                val clip = data.clipData
+                if (clip != null && clip.itemCount > 0) {
+                    Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+                } else {
+                    data.data?.let { arrayOf(it) }
+                }
+            } else null
+            cb.onReceiveValue(results)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERM_REQ) {
@@ -164,10 +229,53 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        val js = """
+            (function(){
+              try {
+                if (window.GP && typeof window.GP.closeTopModal === 'function' && window.GP.closeTopModal()) {
+                  return 'handled';
+                }
+                var sels = [
+                  '.back-btn', '.btn-back', '.close-btn', '.modal-close', '.sheet-close',
+                  '[id*="back"]', '[id*="close"]', '[aria-label="Back"]', '[aria-label="Close"]'
+                ];
+                var cands = [];
+                document.querySelectorAll(sels.join(',')).forEach(function(el){
+                  var r = el.getBoundingClientRect();
+                  if (r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity !== '0') {
+                    var inOverlay = el.closest('.modal, .sheet, .drawer, .overlay, .subview, .page, [class*="modal"], [class*="sheet"], [class*="settings"], [class*="detail"], [class*="builder"]');
+                    if (inOverlay) cands.push({ el: el, z: parseInt(getComputedStyle(inOverlay).zIndex, 10) || 1 });
+                  }
+                });
+                if (cands.length > 0) {
+                  cands.sort(function(a, b){ return b.z - a.z; });
+                  cands[0].el.click();
+                  return 'handled';
+                }
+                var dp = document.querySelector('.dialpad-wrap.open, .dialpad.open, #dialpad.open');
+                if (dp) {
+                  dp.classList.remove('open');
+                  return 'handled';
+                }
+                var overlays = document.querySelectorAll('.modal.open, .modal.show, .sheet.open, .sheet.show, .overlay.open, .overlay.show, .drawer.open');
+                if (overlays.length > 0) {
+                  var top = overlays[overlays.length - 1];
+                  top.classList.remove('open', 'show', 'active');
+                  return 'handled';
+                }
+                var activeTab = document.querySelector('.view.active');
+                if (activeTab && activeTab.id && activeTab.id !== 'view-phone') {
+                  var phoneTab = document.querySelector('[data-tab="phone"], [data-view="phone"], .dock button:first-child');
+                  if (phoneTab) { phoneTab.click(); return 'handled'; }
+                }
+                return 'exit';
+              } catch (e) {
+                return 'exit';
+              }
+            })();
+        """.trimIndent()
         try {
-            webView.evaluateJavascript(
-                "(function(){ if(window.GP && window.GP.closeTopModal && window.GP.closeTopModal()) return 'handled'; return 'exit'; })()"
-            ) { res ->
+            webView.evaluateJavascript(js) { res ->
                 if (res == null || !res.contains("handled")) {
                     if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
                 }
