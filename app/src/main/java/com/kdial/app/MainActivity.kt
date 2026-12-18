@@ -33,25 +33,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Full Edge-to-Edge screen (removes top & bottom black bars)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.setSystemBarsAppearance(
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            )
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-
-        requestHighRefreshRate()
-
         webView = WebView(this)
         setContentView(webView)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -72,7 +53,31 @@ class MainActivity : Activity() {
         webView.webChromeClient = WebChromeClient()
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
-        requestAppPermissions()
+        // Apply Edge-to-Edge & 120Hz safely AFTER view attaches (ColorOS-safe)
+        webView.post {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val lp = window.attributes
+                    lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    window.attributes = lp
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.setDecorFitsSystemWindows(false)
+                    window.insetsController?.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    )
+                }
+                window.statusBarColor = Color.TRANSPARENT
+                window.navigationBarColor = Color.TRANSPARENT
+                requestHighRefreshRate()
+            } catch (_: Throwable) {}
+        }
+
+        try { requestAppPermissions() } catch (_: Throwable) {}
         webView.loadUrl("file:///android_asset/www/index.html")
     }
 
@@ -86,7 +91,7 @@ class MainActivity : Activity() {
                 lp.preferredDisplayModeId = bestMode.modeId
                 window.attributes = lp
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun requestAppPermissions() {
@@ -112,18 +117,22 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERM_REQ) {
-            webView.reload()
+            try { webView.reload() } catch (_: Throwable) {}
         }
     }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        webView.evaluateJavascript(
-            "(function(){ if(window.GP && window.GP.closeTopModal && window.GP.closeTopModal()) return 'handled'; return 'exit'; })()"
-        ) { res ->
-            if (res == null || !res.contains("handled")) {
-                if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        try {
+            webView.evaluateJavascript(
+                "(function(){ if(window.GP && window.GP.closeTopModal && window.GP.closeTopModal()) return 'handled'; return 'exit'; })()"
+            ) { res ->
+                if (res == null || !res.contains("handled")) {
+                    if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+                }
             }
+        } catch (_: Throwable) {
+            super.onBackPressed()
         }
     }
 
@@ -134,7 +143,7 @@ class MainActivity : Activity() {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = cm.primaryClip
                 if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this@MainActivity).toString() else ""
-            } catch (_: Exception) { "" }
+            } catch (_: Throwable) { "" }
         }
 
         @JavascriptInterface
@@ -173,7 +182,7 @@ class MainActivity : Activity() {
                         arr.put(obj)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
             return arr.toString()
         }
 
@@ -228,7 +237,7 @@ class MainActivity : Activity() {
                         arr.put(obj)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
             return arr.toString()
         }
 
@@ -269,7 +278,7 @@ class MainActivity : Activity() {
                         arr.put(obj)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
             return arr.toString()
         }
 
@@ -280,7 +289,7 @@ class MainActivity : Activity() {
                     val bytes = stream.readBytes()
                     Base64.encodeToString(bytes, Base64.NO_WRAP)
                 } ?: ""
-            } catch (_: Exception) { "" }
+            } catch (_: Throwable) { "" }
         }
 
         @JavascriptInterface
@@ -292,7 +301,7 @@ class MainActivity : Activity() {
                 val intent = Intent(action, Uri.parse("tel:" + Uri.encode(clean)))
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
@@ -301,7 +310,7 @@ class MainActivity : Activity() {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
@@ -313,7 +322,7 @@ class MainActivity : Activity() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 startActivity(intent)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
@@ -321,7 +330,7 @@ class MainActivity : Activity() {
             try {
                 getSharedPreferences("glass_phone_prefs", Context.MODE_PRIVATE)
                     .edit().putString("blocklist_json", jsonStr).apply()
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
@@ -333,7 +342,7 @@ class MainActivity : Activity() {
                         @Suppress("DEPRECATION")
                         startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 2002)
                     }
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
         }
     }
