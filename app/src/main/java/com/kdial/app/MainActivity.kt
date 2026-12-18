@@ -1,0 +1,6908 @@
+package com.kdial.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.CallLog
+import android.provider.ContactsContract
+import android.provider.MediaStore
+import android.text.Editable
+import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.util.LruCache
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class MainActivity : Activity() {
+
+    // ==================== DATA MODELS ====================
+    data class ContactItem(
+        val id: String,
+        var name: String,
+        var phone: String,
+        var starred: Boolean = false
+    )
+
+    data class CallItem(
+        val id: String,
+        var name: String,
+        val phone: String,
+        val type: String, // outgoing, incoming, missed, rejected
+        val date: Long,
+        val duration: Int,
+        val ringTime: Int,
+        val sim: Int,
+        var recUri: String? = null,
+        var recName: String? = null
+    )
+
+    data class RecItem(
+        val uri: String,
+        val name: String,
+        val parsedTs: Long,
+        val modTs: Long,
+        val addTs: Long,
+        val durSec: Int
+    )
+
+    data class PhoneRow(
+        val isHeader: Boolean,
+        val headerLabel: String = "",
+        val call: CallItem? = null,
+        var dayCount: Int = 1,
+        val timeLabel: String = "",
+        val subLabel: String = ""
+    )
+
+    data class ContactRow(
+        val isHeader: Boolean,
+        val headerLabel: String = "",
+        val contact: ContactItem? = null
+    )
+
+    // ==================== QUIET-LUXURY LIQUID GLASS PALETTE ====================
+    data class ThemeColors(
+        val bg: Int,
+        val bgBottom: Int,
+        val surface: Int,
+        val surfaceAlt: Int,
+        val headerBg: Int,
+        val dockBg: Int,
+        val sheetBg: Int,
+        val border: Int,
+        val specular: Int,
+        val divider: Int,
+        val text: Int,
+        val textSub: Int,
+        val textMuted: Int,
+        val accent: Int,
+        val accentSoft: Int,
+        val green: Int,
+        val greenSoft: Int,
+        val red: Int,
+        val redSoft: Int,
+        val amber: Int,
+        val wa: Int,
+        val fabBg: Int,
+        val fabFg: Int,
+        val chipBg: Int,
+        val chipActiveBg: Int,
+        val chipActiveText: Int,
+        val avTop: Int,
+        val avBot: Int,
+        val avFg: Int,
+        val heroTop: Int,
+        val heroBot: Int,
+        val pressTint: Int
+    )
+
+    private val lightTheme = ThemeColors(
+        bg = Color.parseColor("#F2F5FA"),
+        bgBottom = Color.parseColor("#E9EFF7"),
+        surface = Color.parseColor("#F5FFFFFF"),
+        surfaceAlt = Color.parseColor("#EBF0F7"),
+        headerBg = Color.parseColor("#E6F4F7FC"),
+        dockBg = Color.parseColor("#F2FFFFFF"),
+        sheetBg = Color.parseColor("#F7F9FCFF"),
+        border = Color.parseColor("#140F172A"),
+        specular = Color.parseColor("#CCFFFFFF"),
+        divider = Color.parseColor("#0D0F172A"),
+        text = Color.parseColor("#111827"),
+        textSub = Color.parseColor("#64748B"),
+        textMuted = Color.parseColor("#94A3B8"),
+        accent = Color.parseColor("#2563EB"),
+        accentSoft = Color.parseColor("#182563EB"),
+        green = Color.parseColor("#1D8F55"),
+        greenSoft = Color.parseColor("#171D8F55"),
+        red = Color.parseColor("#CF4646"),
+        redSoft = Color.parseColor("#17CF4646"),
+        amber = Color.parseColor("#D48B22"),
+        wa = Color.parseColor("#1E9E5A"),
+        fabBg = Color.parseColor("#182130"),
+        fabFg = Color.parseColor("#FFFFFF"),
+        chipBg = Color.parseColor("#E8FFFFFF"),
+        chipActiveBg = Color.parseColor("#182130"),
+        chipActiveText = Color.parseColor("#FFFFFF"),
+        avTop = Color.parseColor("#E7EDF6"),
+        avBot = Color.parseColor("#DCE4F0"),
+        avFg = Color.parseColor("#7C8DA6"),
+        heroTop = Color.parseColor("#E5ECF6"),
+        heroBot = Color.parseColor("#D4DFEE"),
+        pressTint = Color.parseColor("#E4ECF7")
+    )
+
+    private val darkTheme = ThemeColors(
+        bg = Color.parseColor("#0B0F17"),
+        bgBottom = Color.parseColor("#0F1522"),
+        surface = Color.parseColor("#EB151D2B"),
+        surfaceAlt = Color.parseColor("#1C2536"),
+        headerBg = Color.parseColor("#E3101622"),
+        dockBg = Color.parseColor("#F0141C2B"),
+        sheetBg = Color.parseColor("#F5141C2A"),
+        border = Color.parseColor("#22FFFFFF"),
+        specular = Color.parseColor("#33FFFFFF"),
+        divider = Color.parseColor("#12FFFFFF"),
+        text = Color.parseColor("#F1F5F9"),
+        textSub = Color.parseColor("#94A3B8"),
+        textMuted = Color.parseColor("#64748B"),
+        accent = Color.parseColor("#4F8DF5"),
+        accentSoft = Color.parseColor("#244F8DF5"),
+        green = Color.parseColor("#2BA867"),
+        greenSoft = Color.parseColor("#202BA867"),
+        red = Color.parseColor("#DF5858"),
+        redSoft = Color.parseColor("#22DF5858"),
+        amber = Color.parseColor("#E2A538"),
+        wa = Color.parseColor("#27B362"),
+        fabBg = Color.parseColor("#E8EEF8"),
+        fabFg = Color.parseColor("#0B0F17"),
+        chipBg = Color.parseColor("#1AFFFFFF"),
+        chipActiveBg = Color.parseColor("#E8EEF8"),
+        chipActiveText = Color.parseColor("#0B0F17"),
+        avTop = Color.parseColor("#253042"),
+        avBot = Color.parseColor("#1A2332"),
+        avFg = Color.parseColor("#8B9BB2"),
+        heroTop = Color.parseColor("#1D273A"),
+        heroBot = Color.parseColor("#111827"),
+        pressTint = Color.parseColor("#222F45")
+    )
+
+    // ==================== PREFERENCES & STATE ====================
+    private val prefs by lazy { getSharedPreferences("kdial_native_v1", Context.MODE_PRIVATE) }
+    private val blockPrefs by lazy { getSharedPreferences("kdial_blocklist", Context.MODE_PRIVATE) }
+    private val vaultPrefs by lazy { getSharedPreferences("kdial_vault", Context.MODE_PRIVATE) }
+    private val cachePrefs by lazy { getSharedPreferences("kdial_instant_cache", Context.MODE_PRIVATE) }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExec = Executors.newSingleThreadExecutor()
+    private val recExec = Executors.newSingleThreadExecutor()
+
+    private var isDark = false
+    private var langMode = "auto" // auto, ar, en
+    private var avatarSquircle = true
+    private var tapAction = "detail" // detail, call
+    private var confirmDirectCall = false
+    private var hapticsEnabled = true
+    private var showDividers = true
+    private var compactMode = false
+    private var groupCalls = true
+    private var showSimBadge = true
+    private var countryCode = "+20"
+    private var blockUnknown = false
+    private val blockedNumbers = LinkedHashSet<String>()
+
+    // Stealth Vault State (Zero trace in Settings)
+    private var vaultPin = ""
+    private val hiddenKeys = LinkedHashSet<String>()
+
+    // Navigation & Filter State
+    private var activeTab = "phone" // phone, contacts, stats
+    private var phoneFilter = "all" // all, missed, recorded, outgoing, incoming
+    private var statsPeriod = "all" // all, 1, 7, 30
+    private var topMode = "time" // time, calls
+    private var contactSearchQuery = ""
+
+    // Data Collections
+    private var allContacts: List<ContactItem> = emptyList()
+    private var contactsByKey: Map<String, ContactItem> = emptyMap()
+    private var allCalls: MutableList<CallItem> = ArrayList()
+    private var allRecs: List<RecItem> = emptyList()
+
+    private var callLogObserver: ContentObserver? = null
+    private var pendingObserverRunnable: Runnable? = null
+    private var lastBackPress = 0L
+
+    // UI References
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var phoneView: FrameLayout
+    private lateinit var contactsView: FrameLayout
+    private lateinit var statsView: FrameLayout
+    private lateinit var phoneListView: ListView
+    private lateinit var contactsListView: ListView
+    private lateinit var statsContent: LinearLayout
+    private lateinit var dockContainer: LinearLayout
+    private lateinit var fabDialpad: FrameLayout
+    private lateinit var phoneAdapter: PhoneListAdapter
+    private lateinit var contactsAdapter: ContactsListAdapter
+    private var contactsCountTv: TextView? = null
+    private var statsSubTv: TextView? = null
+
+    // Overlays
+    private var dialpadOverlay: FrameLayout? = null
+    private var detailOverlay: FrameLayout? = null
+    private var settingsOverlay: FrameLayout? = null
+    private var editOverlay: FrameLayout? = null
+    private var vaultOverlay: FrameLayout? = null
+    private var pinOverlay: FrameLayout? = null
+    private var cropOverlay: FrameLayout? = null
+    private var photoPreviewOverlay: FrameLayout? = null
+
+    private var dialInput = ""
+    private var dialDisplayTv: TextView? = null
+    private var dialT9Box: LinearLayout? = null
+    private var detailContact: ContactItem? = null
+    private var detailLogsShown = 25
+
+    // Photo Picker State & 120Hz LruCache
+    private var photoPickTargetKey: String? = null
+    private var photoPickCallback: (() -> Unit)? = null
+    private val photoMemCache = object : LruCache<String, Bitmap>(64) {}
+
+    // Dynamic Island Top Audio Player State
+    private var mediaPlayer: MediaPlayer? = null
+    private var playingRecUri: String? = null
+    private var playingRecTitle: String = ""
+    private var playbackSpeed: Float = 1.0f
+    private var audioExpanded = false
+    private var audioBarOverlay: FrameLayout? = null
+    private var audioSeekBar: SeekBar? = null
+    private var audioTimeTv: TextView? = null
+    private var audioPlayIcon: VectorIconView? = null
+    private var audioProgressLine: View? = null
+    private var audioTicker: Runnable? = null
+
+    companion object {
+        private const val PERM_REQ = 2001
+        private const val PHOTO_PICK_REQ = 2002
+        private const val ROLE_REQ = 2003
+    }
+
+    // ==================== LIFECYCLE ====================
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loadSettingsPrefs()
+        restoreInstantCache()
+        setupEdgeToEdge()
+        buildRootUI()
+        rebuildPhoneRows()
+        rebuildContactRows()
+        renderStatsUI()
+        registerCallLogObserver()
+        ensurePermissionsAndLoad()
+        handleDialIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) handleDialIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (hasPerm(Manifest.permission.READ_CALL_LOG)) {
+            loadAllDataAsync()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Auto-lock Stealth Vault immediately when leaving the app (never left open in Recents)
+        closeVault(immediate = true)
+        closePinOverlay(immediate = true)
+        // Audio keeps playing cleanly in background!
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        stopAudio()
+        callLogObserver?.let { try { contentResolver.unregisterContentObserver(it) } catch (_: Throwable) {} }
+    }
+
+    override fun onBackPressed() {
+        if (photoPreviewOverlay != null) { closePhotoPreview(); return }
+        if (cropOverlay != null) { closePhotoCropper(); return }
+        if (pinOverlay != null) { closePinOverlay(); return }
+        if (editOverlay != null) { closeEditSheet(); return }
+        if (dialpadOverlay != null) { closeDialpad(); return }
+        if (detailOverlay != null) { closeContactDetail(); return }
+        if (vaultOverlay != null) { closeVault(); return }
+        if (settingsOverlay != null) { closeSettings(); return }
+        if (activeTab != "phone") { switchTab("phone"); return }
+        val now = System.currentTimeMillis()
+        if (now - lastBackPress < 1800L) {
+            super.onBackPressed()
+        } else {
+            lastBackPress = now
+            Toast.makeText(this, tr("Press back again to exit", "اضغط رجوع مرة أخرى للخروج"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PHOTO_PICK_REQ && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val targetKey = photoPickTargetKey ?: return
+            ioExec.execute {
+                val decoded = decodeSampledBitmapFromUri(uri, 1440)
+                mainHandler.post {
+                    if (decoded != null) {
+                        openPhotoCropper(targetKey, decoded)
+                    } else {
+                        Toast.makeText(this, tr("Could not open image", "تعذر فتح الصورة"), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERM_REQ) loadAllDataAsync()
+    }
+
+    private fun handleDialIntent(i: Intent?) {
+        val data = i?.data ?: return
+        if (data.scheme == "tel") {
+            val num = cleanPhone(Uri.decode(data.schemeSpecificPart ?: ""))
+            if (num.isNotEmpty()) mainHandler.postDelayed({ openDialpad(num) }, 180L)
+        }
+    }
+
+    private fun setupEdgeToEdge() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (!isDark) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = flags
+    }
+
+    private fun loadSettingsPrefs() {
+        isDark = prefs.getBoolean("dark", false)
+        langMode = prefs.getString("lang", "auto") ?: "auto"
+        avatarSquircle = prefs.getBoolean("squircle", true)
+        tapAction = prefs.getString("tap_action", "detail") ?: "detail"
+        confirmDirectCall = prefs.getBoolean("confirm_call", false)
+        hapticsEnabled = prefs.getBoolean("haptics", true)
+        showDividers = prefs.getBoolean("show_dividers", true)
+        compactMode = prefs.getBoolean("compact_mode", false)
+        groupCalls = prefs.getBoolean("group_calls", true)
+        showSimBadge = prefs.getBoolean("show_sim", true)
+        countryCode = prefs.getString("cc", "+20") ?: "+20"
+
+        blockUnknown = blockPrefs.getBoolean("block_unknown", false)
+        blockedNumbers.clear()
+        blockedNumbers.addAll(blockPrefs.getStringSet("blocked_numbers", emptySet()) ?: emptySet())
+
+        vaultPin = vaultPrefs.getString("vault_pin", "") ?: ""
+        hiddenKeys.clear()
+        hiddenKeys.addAll(vaultPrefs.getStringSet("hidden_keys", emptySet()) ?: emptySet())
+    }
+
+    private fun saveBlocklistPrefs() {
+        blockPrefs.edit()
+            .putBoolean("block_unknown", blockUnknown)
+            .putStringSet("blocked_numbers", HashSet(blockedNumbers))
+            .apply()
+    }
+
+    private fun saveVaultPrefs() {
+        vaultPrefs.edit()
+            .putString("vault_pin", vaultPin)
+            .putStringSet("hidden_keys", HashSet(hiddenKeys))
+            .apply()
+    }
+
+    private fun isHiddenPhone(phone: String): Boolean {
+        if (hiddenKeys.isEmpty()) return false
+        val pk = phoneKey(phone)
+        return pk.isNotEmpty() && hiddenKeys.contains(pk)
+    }
+
+    // ==================== INSTANT 0ms DISK CACHE ====================
+    private fun restoreInstantCache() {
+        try {
+            val cJson = cachePrefs.getString("contacts_v1", null)
+            if (!cJson.isNullOrEmpty()) {
+                val arr = JSONArray(cJson)
+                val list = ArrayList<ContactItem>(arr.length())
+                val map = HashMap<String, ContactItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val ci = ContactItem(o.optString("i"), o.optString("n"), o.optString("p"), o.optBoolean("s"))
+                    list.add(ci)
+                    val pk = phoneKey(ci.phone)
+                    if (pk.isNotEmpty() && !map.containsKey(pk)) map[pk] = ci
+                }
+                allContacts = list
+                contactsByKey = map
+            }
+            val lJson = cachePrefs.getString("calls_v1", null)
+            if (!lJson.isNullOrEmpty()) {
+                val arr = JSONArray(lJson)
+                val list = ArrayList<CallItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    list.add(
+                        CallItem(
+                            o.optString("i"), o.optString("n"), o.optString("p"),
+                            o.optString("t"), o.optLong("d"), o.optInt("u"),
+                            o.optInt("r"), o.optInt("s", 1),
+                            o.optString("ru").ifEmpty { null }, null
+                        )
+                    )
+                }
+                allCalls = list
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun persistInstantCache(contacts: List<ContactItem>, calls: List<CallItem>) {
+        try {
+            val cArr = JSONArray()
+            for (c in contacts.take(400)) {
+                cArr.put(JSONObject().put("i", c.id).put("n", c.name).put("p", c.phone).put("s", c.starred))
+            }
+            val lArr = JSONArray()
+            for (c in calls.take(160)) {
+                lArr.put(
+                    JSONObject().put("i", c.id).put("n", c.name).put("p", c.phone)
+                        .put("t", c.type).put("d", c.date).put("u", c.duration)
+                        .put("r", c.ringTime).put("s", c.sim).put("ru", c.recUri ?: "")
+                )
+            }
+            cachePrefs.edit()
+                .putString("contacts_v1", cArr.toString())
+                .putString("calls_v1", lArr.toString())
+                .apply()
+        } catch (_: Throwable) {}
+    }
+
+    // ==================== TWO-PHASE PROGRESSIVE DATA LOADER ====================
+    private fun hasPerm(p: String): Boolean = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun ensurePermissionsAndLoad() {
+        val needed = ArrayList<String>()
+        val core = arrayOf(
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.WRITE_CONTACTS,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE
+        )
+        for (p in core) if (!hasPerm(p)) needed.add(p)
+        val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (!hasPerm(audioPerm)) needed.add(audioPerm)
+
+        if (needed.isNotEmpty()) {
+            requestPermissions(needed.toTypedArray(), PERM_REQ)
+        } else {
+            loadAllDataAsync()
+        }
+    }
+
+    private fun registerCallLogObserver() {
+        if (callLogObserver != null) return
+        callLogObserver = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                pendingObserverRunnable?.let { mainHandler.removeCallbacks(it) }
+                val r = Runnable { loadAllDataAsync() }
+                pendingObserverRunnable = r
+                mainHandler.postDelayed(r, 450L)
+            }
+        }
+        try {
+            contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, callLogObserver!!)
+        } catch (_: Throwable) {}
+    }
+
+    private fun loadAllDataAsync() {
+        // Phase 1: Fast Contacts + CallLog (~40ms) -> instant UI refresh
+        ioExec.execute {
+            val contacts = queryContacts()
+            val cMap = HashMap<String, ContactItem>(contacts.size)
+            for (c in contacts) {
+                val pk = phoneKey(c.phone)
+                if (pk.isNotEmpty() && !cMap.containsKey(pk)) cMap[pk] = c
+            }
+            val calls = queryCallLogs(cMap)
+            if (allRecs.isNotEmpty()) matchRecordingsToCalls(calls, allRecs)
+
+            persistInstantCache(contacts, calls)
+            mainHandler.post {
+                allContacts = contacts
+                contactsByKey = cMap
+                allCalls = calls
+                rebuildPhoneRows()
+                rebuildContactRows()
+                if (activeTab == "stats") renderStatsUI()
+            }
+
+            // Phase 2: Async MediaStore recordings scan (never blocks UI!)
+            recExec.execute {
+                val recs = queryRecordings()
+                if (recs.isNotEmpty()) {
+                    val matched = ArrayList<CallItem>(calls.size)
+                    for (c in calls) matched.add(c.copy())
+                    matchRecordingsToCalls(matched, recs)
+                    persistInstantCache(contacts, matched)
+                    mainHandler.post {
+                        allRecs = recs
+                        allCalls = matched
+                        rebuildPhoneRows()
+                        if (activeTab == "stats") renderStatsUI()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun queryContacts(): List<ContactItem> {
+        if (!hasPerm(Manifest.permission.READ_CONTACTS)) return emptyList()
+        val list = ArrayList<ContactItem>()
+        val seen = HashSet<String>()
+        try {
+            val proj = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.STARRED
+            )
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                proj, null, null,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC"
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: ""
+                    val name = (c.getString(1) ?: "").trim()
+                    val phone = cleanPhone(c.getString(2) ?: "")
+                    val starred = c.getInt(3) == 1
+                    val pk = phoneKey(phone)
+                    if (pk.isEmpty() || !seen.add(pk)) continue
+                    list.add(ContactItem(id, name.ifEmpty { phone }, phone, starred))
+                }
+            }
+        } catch (_: Throwable) {}
+        return list
+    }
+
+    private fun queryCallLogs(cMap: Map<String, ContactItem>): MutableList<CallItem> {
+        if (!hasPerm(Manifest.permission.READ_CALL_LOG)) return ArrayList()
+        val list = ArrayList<CallItem>()
+        try {
+            val proj = arrayOf(
+                CallLog.Calls._ID,
+                CallLog.Calls.CACHED_NAME,
+                CallLog.Calls.NUMBER,
+                CallLog.Calls.TYPE,
+                CallLog.Calls.DATE,
+                CallLog.Calls.DURATION,
+                CallLog.Calls.PHONE_ACCOUNT_ID
+            )
+            contentResolver.query(
+                CallLog.Calls.CONTENT_URI, proj, null, null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { c ->
+                var count = 0
+                while (c.moveToNext() && count < 3500) {
+                    count++
+                    val id = c.getString(0) ?: ""
+                    val rawName = (c.getString(1) ?: "").trim()
+                    val rawNum = cleanPhone(c.getString(2) ?: "")
+                    val typeInt = c.getInt(3)
+                    val date = c.getLong(4)
+                    val dur = c.getInt(5)
+                    val accId = c.getString(6) ?: ""
+
+                    val typeStr = when (typeInt) {
+                        CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+                        CallLog.Calls.INCOMING_TYPE -> "incoming"
+                        CallLog.Calls.MISSED_TYPE -> "missed"
+                        else -> "rejected"
+                    }
+                    val pk = phoneKey(rawNum)
+                    val resolvedName = cMap[pk]?.name ?: rawName.ifEmpty { rawNum.ifEmpty { tr("Private Number", "رقم خاص") } }
+                    val simNum = if (accId.contains("1") && !accId.contains("0")) 2 else 1
+                    val ringSec = if (typeStr == "missed") dur else 0
+                    val finalDur = if (typeStr == "missed" || typeStr == "rejected") 0 else dur
+                    list.add(CallItem(id, resolvedName, rawNum, typeStr, date, finalDur, ringSec, simNum))
+                }
+            }
+        } catch (_: Throwable) {}
+        return list
+    }
+
+    private fun queryRecordings(): List<RecItem> {
+        val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (!hasPerm(audioPerm)) return emptyList()
+        val list = ArrayList<RecItem>()
+        val phoneDigitsRx = Regex("\\d{7,}")
+        try {
+            val proj = if (Build.VERSION.SDK_INT >= 29) {
+                arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.DISPLAY_NAME,
+                    MediaStore.Audio.Media.DATE_MODIFIED,
+                    MediaStore.Audio.Media.DATE_ADDED,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.RELATIVE_PATH
+                )
+            } else {
+                arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.DISPLAY_NAME,
+                    MediaStore.Audio.Media.DATE_MODIFIED,
+                    MediaStore.Audio.Media.DATE_ADDED,
+                    MediaStore.Audio.Media.DURATION
+                )
+            }
+            contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                proj, null, null,
+                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val name = c.getString(1) ?: ""
+                    val modTs = c.getLong(2) * 1000L
+                    val addTs = c.getLong(3) * 1000L
+                    val durSec = (c.getLong(4) / 1000L).toInt()
+                    val relPath = if (Build.VERSION.SDK_INT >= 29) (c.getString(5) ?: "").lowercase(Locale.US) else ""
+                    val low = name.lowercase(Locale.US)
+                    val parsed = parseRealmeTimestamp(name)
+                    val inRecFolder = relPath.contains("record") || relPath.contains("call") ||
+                        relPath.contains("sound") || relPath.contains("voice") ||
+                        relPath.contains("مكالم") || relPath.contains("تسجيل")
+                    val nameLooksRec = parsed > 0L || low.contains("call") || low.contains("rec") ||
+                        low.contains("مكالم") || low.contains("تسجيل") ||
+                        ((low.endsWith(".amr") || low.endsWith(".m4a") || low.endsWith(".3gp") || low.endsWith(".aac") || low.endsWith(".ogg") || low.endsWith(".wav")) && phoneDigitsRx.containsMatchIn(low))
+                    if (inRecFolder || nameLooksRec) {
+                        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString()
+                        list.add(RecItem(uri, name, parsed, modTs, addTs, durSec))
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+        return list
+    }
+
+    private fun parseRealmeTimestamp(fileName: String): Long {
+        val rx4 = Regex("(20\\d{2})[-_]?(\\d{2})[-_]?(\\d{2})[-_ ]?(\\d{2})[-_]?(\\d{2})[-_]?(\\d{2})?")
+        val m4 = rx4.find(fileName)
+        if (m4 != null) {
+            return try {
+                val cal = Calendar.getInstance()
+                val sec = m4.groupValues[6].toIntOrNull() ?: 0
+                cal.set(
+                    m4.groupValues[1].toInt(), m4.groupValues[2].toInt() - 1, m4.groupValues[3].toInt(),
+                    m4.groupValues[4].toInt(), m4.groupValues[5].toInt(), sec
+                )
+                cal.set(Calendar.MILLISECOND, 0)
+                cal.timeInMillis
+            } catch (_: Throwable) { 0L }
+        }
+        val rx2 = Regex("(?:^|[^\\d])(\\d{2})(\\d{2})(\\d{2})[-_ ]?(\\d{2})(\\d{2})(\\d{2})?(?:$|[^\\d])")
+        val m2 = rx2.find(fileName)
+        if (m2 != null) {
+            return try {
+                val yr = 2000 + m2.groupValues[1].toInt()
+                val mo = m2.groupValues[2].toInt()
+                val dy = m2.groupValues[3].toInt()
+                val hr = m2.groupValues[4].toInt()
+                val mn = m2.groupValues[5].toInt()
+                val sc = m2.groupValues[6].toIntOrNull() ?: 0
+                if (mo in 1..12 && dy in 1..31 && hr in 0..23 && mn in 0..59) {
+                    val cal = Calendar.getInstance()
+                    cal.set(yr, mo - 1, dy, hr, mn, sc)
+                    cal.set(Calendar.MILLISECOND, 0)
+                    cal.timeInMillis
+                } else 0L
+            } catch (_: Throwable) { 0L }
+        }
+        return 0L
+    }
+
+    private fun matchRecordingsToCalls(calls: List<CallItem>, recs: List<RecItem>) {
+        if (recs.isEmpty()) return
+        val recDigits = recs.map { it.name.replace(Regex("[^0-9]"), "") }
+        for (call in calls) {
+            if (call.duration <= 0) continue
+            val callStart = call.date
+            val callEnd = call.date + call.duration * 1000L
+            val pk = phoneKey(call.phone)
+            val tail = if (pk.length >= 7) pk.takeLast(7) else pk
+            var best: RecItem? = null
+            var bestScore = Long.MAX_VALUE
+            for (idx in recs.indices) {
+                val r = recs[idx]
+                val d1 = if (r.parsedTs > 0L) min(abs(r.parsedTs - callStart), abs(r.parsedTs - callEnd)) else Long.MAX_VALUE
+                val d2 = min(abs(r.modTs - callStart), abs(r.modTs - callEnd))
+                val d3 = min(abs(r.addTs - callStart), abs(r.addTs - callEnd))
+                val diff = min(d1, min(d2, d3))
+                val hasPhoneMatch = tail.length >= 7 && recDigits[idx].contains(tail)
+                val limit = if (hasPhoneMatch) 240_000L else 120_000L
+                if (diff < limit) {
+                    val score = if (hasPhoneMatch) diff / 4L else diff
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = r
+                    }
+                }
+            }
+            if (best != null) {
+                call.recUri = best.uri
+                call.recName = best.name
+            }
+        }
+    }
+
+    // ==================== CONTACT CRUD & PHOTO CACHE ====================
+    private fun saveContactToSystem(name: String, phone: String): Boolean {
+        if (!hasPerm(Manifest.permission.WRITE_CONTACTS)) return false
+        return try {
+            val ops = ArrayList<android.content.ContentProviderOperation>()
+            ops.add(
+                android.content.ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                    .build()
+            )
+            ops.add(
+                android.content.ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                    .build()
+            )
+            ops.add(
+                android.content.ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                    .build()
+            )
+            contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            true
+        } catch (_: Throwable) { false }
+    }
+
+    private fun deleteContactFromSystem(contactId: String): Boolean {
+        if (!hasPerm(Manifest.permission.WRITE_CONTACTS) || contactId.isEmpty()) return false
+        return try {
+            val rows = contentResolver.delete(
+                ContactsContract.RawContacts.CONTENT_URI,
+                "${ContactsContract.RawContacts.CONTACT_ID}=?",
+                arrayOf(contactId)
+            )
+            rows > 0
+        } catch (_: Throwable) { false }
+    }
+
+    private var knownPhotoKeys: HashSet<String>? = null
+
+    private fun ensurePhotoIndex(): HashSet<String> {
+        knownPhotoKeys?.let { return it }
+        val set = HashSet<String>()
+        val dir = File(filesDir, "cphotos")
+        dir.list()?.forEach { fn ->
+            if (fn.endsWith(".jpg")) set.add(fn.removeSuffix(".jpg"))
+        }
+        knownPhotoKeys = set
+        return set
+    }
+
+    private fun photoFileForKey(pk: String): File {
+        val dir = File(filesDir, "cphotos")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "$pk.jpg")
+    }
+
+    private fun getContactPhoto(phoneOrKey: String): Bitmap? {
+        val pk = phoneKey(phoneOrKey)
+        if (pk.isEmpty()) return null
+        photoMemCache.get(pk)?.let { return it }
+        if (!ensurePhotoIndex().contains(pk)) return null
+        val f = photoFileForKey(pk)
+        if (!f.exists()) {
+            ensurePhotoIndex().remove(pk)
+            return null
+        }
+        return try {
+            val bmp = BitmapFactory.decodeFile(f.absolutePath)
+            if (bmp != null) photoMemCache.put(pk, bmp)
+            bmp
+        } catch (_: Throwable) { null }
+    }
+
+    private fun decodeSampledBitmapFromUri(uri: Uri, maxDim: Int): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            val longest = max(opts.outWidth, opts.outHeight)
+            while (longest / sample > maxDim * 2) sample *= 2
+            val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decOpts) } ?: return null
+            val scale = min(1f, maxDim.toFloat() / max(raw.width, raw.height).toFloat())
+            if (scale < 1f) {
+                Bitmap.createScaledBitmap(raw, max(1, (raw.width * scale).roundToInt()), max(1, (raw.height * scale).roundToInt()), true)
+            } else raw
+        } catch (_: Throwable) { null }
+    }
+
+    private fun saveCroppedPhotoBitmap(pk: String, bmp: Bitmap): Boolean {
+        return try {
+            FileOutputStream(photoFileForKey(pk)).use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            photoMemCache.put(pk, bmp)
+            ensurePhotoIndex().add(pk)
+            true
+        } catch (_: Throwable) { false }
+    }
+
+    private fun saveContactPhotoFromUri(pk: String, uri: Uri): Boolean {
+        return try {
+            val stream = contentResolver.openInputStream(uri) ?: return false
+            val raw = BitmapFactory.decodeStream(stream)
+            stream.close()
+            if (raw == null) return false
+            val maxDim = 900f
+            val scale = min(1f, maxDim / max(raw.width, raw.height).toFloat())
+            val bmp = if (scale < 1f) {
+                Bitmap.createScaledBitmap(raw, (raw.width * scale).roundToInt(), (raw.height * scale).roundToInt(), true)
+            } else raw
+            FileOutputStream(photoFileForKey(pk)).use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            }
+            photoMemCache.put(pk, bmp)
+            ensurePhotoIndex().add(pk)
+            true
+        } catch (_: Throwable) { false }
+    }
+
+    private fun removeContactPhoto(phoneOrKey: String) {
+        val pk = phoneKey(phoneOrKey)
+        if (pk.isEmpty()) return
+        photoMemCache.remove(pk)
+        ensurePhotoIndex().remove(pk)
+        try { photoFileForKey(pk).delete() } catch (_: Throwable) {}
+    }
+
+    // ==================== HELPERS & FORMATTERS ====================
+    private fun th(): ThemeColors = if (isDark) darkTheme else lightTheme
+
+    private fun isAr(): Boolean = when (langMode) {
+        "ar" -> true
+        "en" -> false
+        else -> Locale.getDefault().language.startsWith("ar")
+    }
+
+    private fun tr(en: String, ar: String): String = if (isAr()) ar else en
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
+    private fun dpF(v: Float): Float = v * resources.displayMetrics.density
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(28)
+    }
+
+    private fun navBarHeight(): Int {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    private fun haptic(style: String = "light") {
+        if (!hapticsEnabled) return
+        try {
+            @Suppress("DEPRECATION")
+            val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            val ms = when (style) {
+                "medium", "confirm" -> 18L
+                "error" -> 35L
+                else -> 8L
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(ms)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun cleanPhone(raw: String): String = raw.replace(Regex("[^+0-9*#]"), "")
+
+    private fun phoneKey(raw: String): String {
+        val d = raw.replace(Regex("[^0-9]"), "")
+        return if (d.length > 9) d.takeLast(9) else d
+    }
+
+    private fun fmtDur(sec: Int): String {
+        if (sec <= 0) return ""
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val r = sec % 60
+        return if (isAr()) {
+            val out = when {
+                h > 0 -> "$h س" + if (m > 0) " $m د" else ""
+                m > 0 -> "$m د" + if (r > 0) " $r ث" else ""
+                else -> "$r ث"
+            }
+            "\u2067$out\u2069"
+        } else {
+            when {
+                h > 0 -> "$h h" + if (m > 0) " $m min" else ""
+                m > 0 -> "$m min" + if (r > 0) " $r s" else ""
+                else -> "$r s"
+            }
+        }
+    }
+
+    private fun fmtClock(ts: Long): String {
+        if (ts <= 0L) return ""
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val h24 = cal.get(Calendar.HOUR_OF_DAY)
+        val m = cal.get(Calendar.MINUTE).toString().padStart(2, '0')
+        val pm = h24 >= 12
+        val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+        return if (isAr()) "\u2067$h12:$m ${if (pm) "م" else "ص"}\u2069" else "$h12:$m ${if (pm) "PM" else "AM"}"
+    }
+
+    private fun fmtDayLabel(ts: Long, todayStart: Long, yestStart: Long): String {
+        if (ts <= 0L) return tr("Earlier", "سابقًا")
+        if (ts >= todayStart) return tr("Today", "اليوم")
+        if (ts >= yestStart) return tr("Yesterday", "أمس")
+        val loc = if (isAr()) Locale("ar", "EG") else Locale.US
+        return SimpleDateFormat(if (isAr()) "d MMM yyyy" else "MMM d, yyyy", loc).format(Date(ts))
+    }
+
+    private fun fmtFullDateTime(ts: Long): String {
+        val now = Calendar.getInstance()
+        now.set(Calendar.HOUR_OF_DAY, 0); now.set(Calendar.MINUTE, 0); now.set(Calendar.SECOND, 0); now.set(Calendar.MILLISECOND, 0)
+        val todayStart = now.timeInMillis
+        val yestStart = todayStart - 86400000L
+        val day = fmtDayLabel(ts, todayStart, yestStart)
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val h24 = cal.get(Calendar.HOUR_OF_DAY)
+        val m = cal.get(Calendar.MINUTE).toString().padStart(2, '0')
+        val s = cal.get(Calendar.SECOND).toString().padStart(2, '0')
+        val pm = h24 >= 12
+        val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+        val tm = if (isAr()) "\u2067$h12:$m:$s ${if (pm) "م" else "ص"}\u2069" else "$h12:$m:$s ${if (pm) "PM" else "AM"}"
+        return "$day  •  $tm"
+    }
+
+    private fun fmtTalkEquiv(totalSec: Int): String {
+        if (totalSec < 60) return tr("Under 1 minute", "أقل من دقيقة")
+        val fullDays = totalSec / 86400
+        val remH = (totalSec % 86400) / 3600
+        if (fullDays >= 1) {
+            val dec = String.format(Locale.US, "%.1f", totalSec / 86400.0)
+            return if (isAr()) {
+                val dTxt = when {
+                    fullDays == 1 -> "يوم"
+                    fullDays == 2 -> "يومين"
+                    fullDays <= 10 -> "$fullDays أيام"
+                    else -> "$fullDays يوم"
+                }
+                val hTxt = if (remH > 0) " و $remH س" else ""
+                "تعادل $dTxt$hTxt متواصل ($dec يوم)"
+            } else {
+                "Equals $fullDays ${if (fullDays == 1) "day" else "days"}${if (remH > 0) ", $remH h" else ""} nonstop ($dec d)"
+            }
+        }
+        if (totalSec >= 3600) {
+            val pct = max(1, ((totalSec * 100f) / 86400f).roundToInt())
+            return if (isAr()) "تعادل $pct% من يوم كامل (24 ساعة)" else "Equals $pct% of a full 24h day"
+        }
+        val m = totalSec / 60
+        return if (isAr()) "حوالي $m دقيقة مكالمات" else "About $m minutes of talk time"
+    }
+
+    // ==================== TRUE LIQUID GLASS DRAWABLE ENGINE ====================
+    private fun appBgDrawable(): Drawable {
+        val t = th()
+        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(t.bg, t.bgBottom))
+    }
+
+    private fun roundBg(color: Int, radiusDp: Float, strokeColor: Int = 0, strokeDp: Float = 0f): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dpF(radiusDp)
+            if (strokeDp > 0f) setStroke(dpF(strokeDp).roundToInt(), strokeColor)
+        }
+    }
+
+    private fun glassHeaderBg(): Drawable {
+        val t = th()
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(t.headerBg, t.headerBg)
+        ).apply {
+            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dpF(24f), dpF(24f), dpF(24f), dpF(24f))
+            setStroke(dp(1), t.border)
+        }
+        return base
+    }
+
+    private fun glassCardBg(radiusDp: Float = 22f): Drawable {
+        val t = th()
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(t.surface, t.surface)
+        ).apply {
+            cornerRadius = dpF(radiusDp)
+            setStroke(dp(1), t.border)
+        }
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(if (isDark) Color.parseColor("#18FFFFFF") else Color.parseColor("#88FFFFFF"), Color.TRANSPARENT)
+        ).apply {
+            cornerRadius = dpF(radiusDp)
+        }
+        return LayerDrawable(arrayOf(body, sheen)).apply {
+            setLayerInset(1, dp(1), dp(1), dp(1), dp(14))
+        }
+    }
+
+    private fun glassSheetBg(radiusDp: Float = 32f): Drawable {
+        val t = th()
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(t.sheetBg, t.sheetBg)
+        ).apply {
+            cornerRadii = floatArrayOf(dpF(radiusDp), dpF(radiusDp), dpF(radiusDp), dpF(radiusDp), 0f, 0f, 0f, 0f)
+            setStroke(dp(1), t.specular)
+        }
+    }
+
+    private fun glassKeyBg(radiusDp: Float = 20f): Drawable {
+        val t = th()
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                if (isDark) Color.parseColor("#24FFFFFF") else Color.parseColor("#FAFFFFFF"),
+                if (isDark) Color.parseColor("#16FFFFFF") else Color.parseColor("#EEF3FA")
+            )
+        ).apply {
+            cornerRadius = dpF(radiusDp)
+            setStroke(dp(1), t.border)
+        }
+    }
+
+    private fun glassDockBg(): Drawable {
+        val t = th()
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(t.dockBg, t.dockBg)
+        ).apply {
+            cornerRadius = dpF(30f)
+            setStroke(dp(1), t.border)
+        }
+        val rim = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(t.specular, Color.TRANSPARENT)
+        ).apply {
+            cornerRadius = dpF(30f)
+        }
+        return LayerDrawable(arrayOf(body, rim)).apply {
+            setLayerInset(1, dp(1), dp(1), dp(1), dp(22))
+        }
+    }
+
+    private fun attachPressScale(v: View, scale: Float = 0.94f) {
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(scale).scaleY(scale).setDuration(80L).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+            }
+            false
+        }
+    }
+
+    // ==================== SYSTEM ACTIONS ====================
+    private fun placeCall(phone: String) {
+        val cleaned = cleanPhone(phone)
+        if (cleaned.isEmpty()) return
+        try {
+            val action = if (hasPerm(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            startActivity(Intent(action, Uri.parse("tel:${Uri.encode(cleaned)}")))
+        } catch (_: Throwable) {}
+    }
+
+    private fun normalizeIntl(phone: String): String {
+        val c = cleanPhone(phone)
+        if (c.startsWith("+")) return c.substring(1)
+        if (c.startsWith("00")) return c.substring(2)
+        val cc = countryCode.replace(Regex("[^0-9]"), "")
+        return if (c.startsWith("0") && cc.isNotEmpty()) cc + c.substring(1) else c
+    }
+
+    private fun openWhatsApp(phone: String) {
+        val intl = normalizeIntl(phone)
+        if (intl.isEmpty()) return
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$intl"))) } catch (_: Throwable) {}
+    }
+
+    private fun openTelegram(phone: String) {
+        val intl = normalizeIntl(phone)
+        if (intl.isEmpty()) return
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+$intl"))) } catch (_: Throwable) {}
+    }
+
+    private fun openSms(phone: String) {
+        val c = cleanPhone(phone)
+        if (c.isEmpty()) return
+        try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$c"))) } catch (_: Throwable) {}
+    }
+
+    private fun copyText(txt: String) {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Kdial", txt))
+            Toast.makeText(this, tr("Copied", "تم النسخ"), Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {}
+    }
+
+    private fun requestCallScreeningRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val rm = getSystemService(Context.ROLE_SERVICE) as? RoleManager
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                    if (rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                        Toast.makeText(this, tr("Call Blocker is already active", "حظر المكالمات مفعّل بالفعل"), Toast.LENGTH_SHORT).show()
+                    } else {
+                        startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), ROLE_REQ)
+                    }
+                    return
+                }
+            } catch (_: Throwable) {}
+        }
+        Toast.makeText(this, tr("Not supported on this Android version", "غير مدعوم على هذا الإصدار"), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportContactsVcf() {
+        ioExec.execute {
+            try {
+                val sb = StringBuilder()
+                for (c in allContacts) {
+                    if (isHiddenPhone(c.phone)) continue
+                    sb.append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+                    sb.append("FN:").append(c.name).append("\r\n")
+                    sb.append("TEL;TYPE=CELL:").append(c.phone).append("\r\n")
+                    sb.append("END:VCARD\r\n")
+                }
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/x-vcard"
+                    putExtra(Intent.EXTRA_TEXT, sb.toString())
+                }
+                mainHandler.post {
+                    try { startActivity(Intent.createChooser(share, tr("Export Contacts", "تصدير جهات الاتصال"))) } catch (_: Throwable) {}
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+    // ==================== VECTOR ICON ENGINE & CUSTOM VIEWS ====================
+    inner class VectorIconView(ctx: Context, private val kind: String, private var tint: Int) : View(ctx) {
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        fun setTintColor(c: Int) {
+            tint = c
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val s = min(w, h)
+            if (s <= 0f) return
+            val ox = (w - s) / 2f
+            val oy = (h - s) / 2f
+            strokePaint.color = tint
+            strokePaint.strokeWidth = s * 0.095f
+            fillPaint.color = tint
+
+            fun x(f: Float) = ox + s * f
+            fun y(f: Float) = oy + s * f
+
+            when (kind) {
+                "phone" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.24f), y(0.18f))
+                        lineTo(x(0.36f), y(0.18f))
+                        lineTo(x(0.41f), y(0.34f))
+                        lineTo(x(0.32f), y(0.41f))
+                        quadTo(x(0.38f), y(0.57f), x(0.59f), y(0.68f))
+                        lineTo(x(0.66f), y(0.59f))
+                        lineTo(x(0.82f), y(0.64f))
+                        lineTo(x(0.82f), y(0.76f))
+                        quadTo(x(0.82f), y(0.84f), x(0.73f), y(0.84f))
+                        cubicTo(x(0.38f), y(0.82f), x(0.18f), y(0.62f), x(0.16f), y(0.27f))
+                        quadTo(x(0.16f), y(0.18f), x(0.24f), y(0.18f))
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "contacts" -> {
+                    canvas.drawCircle(x(0.44f), y(0.34f), s * 0.14f, strokePaint)
+                    val p1 = Path().apply {
+                        moveTo(x(0.16f), y(0.80f))
+                        quadTo(x(0.16f), y(0.58f), x(0.44f), y(0.58f))
+                        quadTo(x(0.72f), y(0.58f), x(0.72f), y(0.80f))
+                    }
+                    canvas.drawPath(p1, strokePaint)
+                    val p2 = Path().apply {
+                        moveTo(x(0.69f), y(0.27f))
+                        quadTo(x(0.80f), y(0.31f), x(0.77f), y(0.44f))
+                        moveTo(x(0.72f), y(0.58f))
+                        quadTo(x(0.86f), y(0.61f), x(0.88f), y(0.78f))
+                    }
+                    canvas.drawPath(p2, strokePaint)
+                }
+                "stats" -> {
+                    canvas.drawLine(x(0.24f), y(0.80f), x(0.24f), y(0.48f), strokePaint)
+                    canvas.drawLine(x(0.50f), y(0.80f), x(0.50f), y(0.22f), strokePaint)
+                    canvas.drawLine(x(0.76f), y(0.80f), x(0.76f), y(0.38f), strokePaint)
+                }
+                "copy" -> {
+                    canvas.drawRoundRect(RectF(x(0.34f), y(0.34f), x(0.82f), y(0.82f)), s * 0.10f, s * 0.10f, strokePaint)
+                    val p = Path().apply {
+                        moveTo(x(0.66f), y(0.34f))
+                        lineTo(x(0.66f), y(0.22f))
+                        quadTo(x(0.66f), y(0.18f), x(0.60f), y(0.18f))
+                        lineTo(x(0.22f), y(0.18f))
+                        quadTo(x(0.18f), y(0.18f), x(0.18f), y(0.22f))
+                        lineTo(x(0.18f), y(0.60f))
+                        quadTo(x(0.18f), y(0.66f), x(0.24f), y(0.66f))
+                        lineTo(x(0.34f), y(0.66f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "back" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.62f), y(0.20f))
+                        lineTo(x(0.32f), y(0.50f))
+                        lineTo(x(0.62f), y(0.80f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "dialpad" -> {
+                    val r = s * 0.085f
+                    val cols = floatArrayOf(0.26f, 0.50f, 0.74f)
+                    val rows = floatArrayOf(0.22f, 0.44f, 0.66f)
+                    for (ry in rows) for (cx in cols) canvas.drawCircle(x(cx), y(ry), r, fillPaint)
+                    canvas.drawCircle(x(0.50f), y(0.86f), r, fillPaint)
+                }
+                "moon" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.76f), y(0.58f))
+                        cubicTo(x(0.62f), y(0.84f), x(0.24f), y(0.80f), x(0.22f), y(0.48f))
+                        cubicTo(x(0.20f), y(0.24f), x(0.42f), y(0.14f), x(0.56f), y(0.18f))
+                        cubicTo(x(0.44f), y(0.34f), x(0.54f), y(0.60f), x(0.76f), y(0.58f))
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "sun" -> {
+                    canvas.drawCircle(x(0.50f), y(0.50f), s * 0.19f, strokePaint)
+                    val angles = intArrayOf(0, 45, 90, 135, 180, 225, 270, 315)
+                    for (deg in angles) {
+                        val rad = Math.toRadians(deg.toDouble())
+                        val c = Math.cos(rad).toFloat()
+                        val sn = Math.sin(rad).toFloat()
+                        canvas.drawLine(x(0.50f) + c * s * 0.29f, y(0.50f) + sn * s * 0.29f, x(0.50f) + c * s * 0.39f, y(0.50f) + sn * s * 0.39f, strokePaint)
+                    }
+                }
+                "dots" -> {
+                    val r = s * 0.075f
+                    canvas.drawCircle(x(0.50f), y(0.24f), r, fillPaint)
+                    canvas.drawCircle(x(0.50f), y(0.50f), r, fillPaint)
+                    canvas.drawCircle(x(0.50f), y(0.76f), r, fillPaint)
+                }
+                "whatsapp" -> {
+                    canvas.drawCircle(x(0.50f), y(0.48f), s * 0.33f, strokePaint)
+                    val tail = Path().apply {
+                        moveTo(x(0.27f), y(0.71f))
+                        lineTo(x(0.18f), y(0.84f))
+                        lineTo(x(0.35f), y(0.79f))
+                    }
+                    canvas.drawPath(tail, strokePaint)
+                    val handset = Path().apply {
+                        moveTo(x(0.38f), y(0.36f))
+                        quadTo(x(0.42f), y(0.56f), x(0.62f), y(0.60f))
+                    }
+                    canvas.drawPath(handset, strokePaint)
+                }
+                "telegram" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.84f), y(0.20f))
+                        lineTo(x(0.16f), y(0.48f))
+                        lineTo(x(0.44f), y(0.58f))
+                        lineTo(x(0.72f), y(0.78f))
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawLine(x(0.44f), y(0.58f), x(0.80f), y(0.24f), strokePaint)
+                }
+                "sms" -> {
+                    canvas.drawRoundRect(RectF(x(0.16f), y(0.22f), x(0.84f), y(0.70f)), s * 0.14f, s * 0.14f, strokePaint)
+                    val tail = Path().apply {
+                        moveTo(x(0.30f), y(0.70f))
+                        lineTo(x(0.22f), y(0.84f))
+                        lineTo(x(0.44f), y(0.70f))
+                    }
+                    canvas.drawPath(tail, strokePaint)
+                    canvas.drawLine(x(0.32f), y(0.41f), x(0.68f), y(0.41f), strokePaint)
+                    canvas.drawLine(x(0.32f), y(0.54f), x(0.56f), y(0.54f), strokePaint)
+                }
+                "add_person" -> {
+                    canvas.drawCircle(x(0.42f), y(0.34f), s * 0.14f, strokePaint)
+                    val p = Path().apply {
+                        moveTo(x(0.16f), y(0.78f))
+                        quadTo(x(0.16f), y(0.58f), x(0.42f), y(0.58f))
+                        quadTo(x(0.64f), y(0.58f), x(0.66f), y(0.78f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawLine(x(0.78f), y(0.34f), x(0.78f), y(0.54f), strokePaint)
+                    canvas.drawLine(x(0.68f), y(0.44f), x(0.88f), y(0.44f), strokePaint)
+                }
+                "backspace" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.36f), y(0.24f))
+                        lineTo(x(0.84f), y(0.24f))
+                        lineTo(x(0.84f), y(0.76f))
+                        lineTo(x(0.36f), y(0.76f))
+                        lineTo(x(0.16f), y(0.50f))
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawLine(x(0.48f), y(0.40f), x(0.68f), y(0.60f), strokePaint)
+                    canvas.drawLine(x(0.68f), y(0.40f), x(0.48f), y(0.60f), strokePaint)
+                }
+                "chevron_down" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.22f), y(0.38f))
+                        lineTo(x(0.50f), y(0.66f))
+                        lineTo(x(0.78f), y(0.38f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "close" -> {
+                    canvas.drawLine(x(0.26f), y(0.26f), x(0.74f), y(0.74f), strokePaint)
+                    canvas.drawLine(x(0.74f), y(0.26f), x(0.26f), y(0.74f), strokePaint)
+                }
+                "play" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.32f), y(0.22f))
+                        lineTo(x(0.78f), y(0.50f))
+                        lineTo(x(0.32f), y(0.78f))
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                }
+                "pause" -> {
+                    canvas.drawRoundRect(RectF(x(0.26f), y(0.22f), x(0.43f), y(0.78f)), s * 0.06f, s * 0.06f, fillPaint)
+                    canvas.drawRoundRect(RectF(x(0.57f), y(0.22f), x(0.74f), y(0.78f)), s * 0.06f, s * 0.06f, fillPaint)
+                }
+                "star", "star_filled" -> {
+                    val p = Path()
+                    val cx = x(0.50f); val cy = y(0.52f)
+                    val ro = s * 0.36f; val ri = s * 0.16f
+                    for (i in 0 until 10) {
+                        val r = if (i % 2 == 0) ro else ri
+                        val ang = Math.toRadians((i * 36 - 90).toDouble())
+                        val px = cx + (Math.cos(ang) * r).toFloat()
+                        val py = cy + (Math.sin(ang) * r).toFloat()
+                        if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                    }
+                    p.close()
+                    canvas.drawPath(p, if (kind == "star_filled") fillPaint else strokePaint)
+                }
+                "edit" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.22f), y(0.78f))
+                        lineTo(x(0.28f), y(0.58f))
+                        lineTo(x(0.68f), y(0.18f))
+                        lineTo(x(0.82f), y(0.32f))
+                        lineTo(x(0.42f), y(0.72f))
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                "share" -> {
+                    canvas.drawCircle(x(0.74f), y(0.24f), s * 0.09f, strokePaint)
+                    canvas.drawCircle(x(0.26f), y(0.50f), s * 0.09f, strokePaint)
+                    canvas.drawCircle(x(0.74f), y(0.76f), s * 0.09f, strokePaint)
+                    canvas.drawLine(x(0.34f), y(0.46f), x(0.66f), y(0.28f), strokePaint)
+                    canvas.drawLine(x(0.34f), y(0.54f), x(0.66f), y(0.72f), strokePaint)
+                }
+                "block" -> {
+                    canvas.drawCircle(x(0.50f), y(0.50f), s * 0.33f, strokePaint)
+                    canvas.drawLine(x(0.27f), y(0.27f), x(0.73f), y(0.73f), strokePaint)
+                }
+                "trash" -> {
+                    canvas.drawLine(x(0.20f), y(0.28f), x(0.80f), y(0.28f), strokePaint)
+                    canvas.drawLine(x(0.38f), y(0.18f), x(0.62f), y(0.18f), strokePaint)
+                    val p = Path().apply {
+                        moveTo(x(0.28f), y(0.28f))
+                        lineTo(x(0.32f), y(0.82f))
+                        lineTo(x(0.68f), y(0.82f))
+                        lineTo(x(0.72f), y(0.28f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawLine(x(0.44f), y(0.42f), x(0.44f), y(0.68f), strokePaint)
+                    canvas.drawLine(x(0.56f), y(0.42f), x(0.56f), y(0.68f), strokePaint)
+                }
+                "eye_off" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.14f), y(0.50f))
+                        quadTo(x(0.50f), y(0.18f), x(0.86f), y(0.50f))
+                        quadTo(x(0.50f), y(0.82f), x(0.14f), y(0.50f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawCircle(x(0.50f), y(0.50f), s * 0.11f, strokePaint)
+                    canvas.drawLine(x(0.20f), y(0.20f), x(0.80f), y(0.80f), strokePaint)
+                }
+                "eye" -> {
+                    val p = Path().apply {
+                        moveTo(x(0.14f), y(0.50f))
+                        quadTo(x(0.50f), y(0.20f), x(0.86f), y(0.50f))
+                        quadTo(x(0.50f), y(0.80f), x(0.14f), y(0.50f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawCircle(x(0.50f), y(0.50f), s * 0.12f, fillPaint)
+                }
+                "lock" -> {
+                    canvas.drawRoundRect(RectF(x(0.22f), y(0.46f), x(0.78f), y(0.84f)), s * 0.10f, s * 0.10f, strokePaint)
+                    val p = Path().apply {
+                        moveTo(x(0.34f), y(0.46f))
+                        lineTo(x(0.34f), y(0.33f))
+                        quadTo(x(0.34f), y(0.18f), x(0.50f), y(0.18f))
+                        quadTo(x(0.66f), y(0.18f), x(0.66f), y(0.33f))
+                        lineTo(x(0.66f), y(0.46f))
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawCircle(x(0.50f), y(0.64f), s * 0.055f, fillPaint)
+                }
+                "export" -> {
+                    canvas.drawLine(x(0.50f), y(0.60f), x(0.50f), y(0.20f), strokePaint)
+                    val arrow = Path().apply {
+                        moveTo(x(0.34f), y(0.36f))
+                        lineTo(x(0.50f), y(0.20f))
+                        lineTo(x(0.66f), y(0.36f))
+                    }
+                    canvas.drawPath(arrow, strokePaint)
+                    val tray = Path().apply {
+                        moveTo(x(0.22f), y(0.56f))
+                        lineTo(x(0.22f), y(0.80f))
+                        lineTo(x(0.78f), y(0.80f))
+                        lineTo(x(0.78f), y(0.56f))
+                    }
+                    canvas.drawPath(tray, strokePaint)
+                }
+                "search" -> {
+                    canvas.drawCircle(x(0.44f), y(0.44f), s * 0.25f, strokePaint)
+                    canvas.drawLine(x(0.63f), y(0.63f), x(0.82f), y(0.82f), strokePaint)
+                }
+            }
+        }
+    }
+
+    inner class AvatarView(ctx: Context) : View(ctx) {
+        private var bmp: Bitmap? = null
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private val rect = RectF()
+        private val dst = RectF()
+
+        fun setPhoto(b: Bitmap?) {
+            if (bmp !== b) {
+                bmp = b
+                invalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val rad = if (avatarSquircle) w * 0.30f else w * 0.50f
+            rect.set(0f, 0f, w, h)
+            path.reset()
+            path.addRoundRect(rect, rad, rad, Path.Direction.CW)
+
+            val t = th()
+            val save = canvas.save()
+            canvas.clipPath(path)
+
+            val photo = bmp
+            if (photo != null && !photo.isRecycled) {
+                val scale = max(w / photo.width.toFloat(), h / photo.height.toFloat())
+                val dw = photo.width * scale
+                val dh = photo.height * scale
+                dst.set((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f)
+                paint.shader = null
+                paint.style = Paint.Style.FILL
+                canvas.drawBitmap(photo, null, dst, paint)
+            } else {
+                paint.shader = LinearGradient(0f, 0f, 0f, h, t.avTop, t.avBot, Shader.TileMode.CLAMP)
+                paint.style = Paint.Style.FILL
+                canvas.drawRect(rect, paint)
+                paint.shader = null
+                paint.color = t.avFg
+                canvas.drawCircle(w * 0.50f, h * 0.38f, w * 0.18f, paint)
+                val body = RectF(w * 0.18f, h * 0.62f, w * 0.82f, h * 1.10f)
+                canvas.drawOval(body, paint)
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+
+    inner class CallDirBadge(ctx: Context) : View(ctx) {
+        private var callType = "outgoing"
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val arrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        fun setCallType(t: String) {
+            if (callType != t) {
+                callType = t
+                invalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val s = min(w, h)
+            if (s <= 0f) return
+            val t = th()
+            val (bg, fg) = when (callType) {
+                "outgoing" -> Pair(t.greenSoft, t.green)
+                "incoming" -> Pair(t.accentSoft, t.accent)
+                else -> Pair(t.redSoft, t.red)
+            }
+            bgPaint.color = bg
+            canvas.drawCircle(w / 2f, h / 2f, s * 0.48f, bgPaint)
+
+            arrPaint.color = fg
+            arrPaint.strokeWidth = s * 0.095f
+            val cx = w / 2f; val cy = h / 2f; val r = s * 0.22f
+            if (callType == "outgoing") {
+                canvas.drawLine(cx - r, cy + r, cx + r, cy - r, arrPaint)
+                canvas.drawLine(cx - r * 0.15f, cy - r, cx + r, cy - r, arrPaint)
+                canvas.drawLine(cx + r, cy - r, cx + r, cy + r * 0.15f, arrPaint)
+            } else {
+                canvas.drawLine(cx - r, cy - r, cx + r, cy + r, arrPaint)
+                canvas.drawLine(cx + r, cy + r, cx - r * 0.15f, cy + r, arrPaint)
+                canvas.drawLine(cx + r, cy + r, cx + r, cy - r * 0.15f, arrPaint)
+            }
+        }
+    }
+
+    inner class DonutChartView(ctx: Context) : View(ctx) {
+        var outRatio = 0.5f
+        var inRatio = 0.5f
+        var centerText = "0"
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        private val oval = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val s = min(width, height).toFloat()
+            if (s <= 0f) return
+            val t = th()
+            val sw = s * 0.15f
+            arcPaint.strokeWidth = sw
+            val pad = sw / 2f + 2f
+            oval.set(pad, pad, s - pad, s - pad)
+
+            arcPaint.color = t.surfaceAlt
+            canvas.drawArc(oval, 0f, 360f, false, arcPaint)
+
+            val outSweep = outRatio * 360f
+            val inSweep = inRatio * 360f
+            if (outSweep > 1f) {
+                arcPaint.color = t.green
+                canvas.drawArc(oval, -90f, outSweep, false, arcPaint)
+            }
+            if (inSweep > 1f) {
+                arcPaint.color = t.accent
+                canvas.drawArc(oval, -90f + outSweep, inSweep, false, arcPaint)
+            }
+            txtPaint.color = t.text
+            txtPaint.textSize = s * 0.20f
+            val yOff = (txtPaint.descent() + txtPaint.ascent()) / 2f
+            canvas.drawText(centerText, s / 2f, s / 2f - yOff, txtPaint)
+        }
+    }
+
+    inner class MiniBarChartView(ctx: Context) : View(ctx) {
+        var values: IntArray = IntArray(24)
+        var hotIndex: Int = -1
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f || values.isEmpty()) return
+            val t = th()
+            val maxV = max(1, values.maxOrNull() ?: 1)
+            val gap = w * 0.012f
+            val barW = (w - gap * (values.size - 1)) / values.size
+            for (i in values.indices) {
+                val frac = max(0.08f, values[i].toFloat() / maxV.toFloat())
+                val bh = h * frac
+                val left = i * (barW + gap)
+                p.color = if (i == hotIndex) t.accent else t.accentSoft
+                rect.set(left, h - bh, left + barW, h)
+                canvas.drawRoundRect(rect, barW / 2f, barW / 2f, p)
+            }
+        }
+    }
+
+    inner class SwipeRowFrame(ctx: Context) : FrameLayout(ctx) {
+        val bgLayer = FrameLayout(ctx)
+        val fgLayer = LinearLayout(ctx)
+        private val callLbl = TextView(ctx)
+        private val waLbl = TextView(ctx)
+        var onSwipeCall: (() -> Unit)? = null
+        var onSwipeWa: (() -> Unit)? = null
+        var onRowTap: (() -> Unit)? = null
+
+        private var sx = 0f
+        private var sy = 0f
+        private var dx = 0f
+        private var dragging = false
+        private var buzzed = false
+
+        init {
+            bgLayer.alpha = 0f
+            callLbl.apply {
+                setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(22), 0, dp(22), 0)
+            }
+            waLbl.apply {
+                setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END; setPadding(dp(22), 0, dp(22), 0)
+            }
+            bgLayer.addView(callLbl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.START))
+            bgLayer.addView(waLbl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.END))
+            addView(bgLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+            fgLayer.orientation = LinearLayout.HORIZONTAL
+            fgLayer.gravity = Gravity.CENTER_VERTICAL
+            fgLayer.setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(fgLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+
+        fun updateLabels() {
+            callLbl.text = tr("Call", "اتصال")
+            waLbl.text = tr("WhatsApp", "واتساب")
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = ev.x; sy = ev.y; dx = 0f; dragging = false; buzzed = false
+                    fgLayer.animate().cancel()
+                    fgLayer.setBackgroundColor(th().pressTint)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val mx = ev.x - sx; val my = ev.y - sy
+                    if (!dragging) {
+                        if (abs(mx) > dpF(14f) && abs(mx) > abs(my) * 1.4f) {
+                            dragging = true
+                            fgLayer.setBackgroundColor(th().surface)
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                        } else if (abs(my) > dpF(12f)) {
+                            fgLayer.setBackgroundColor(th().surface)
+                            return false
+                        }
+                    }
+                    if (dragging) {
+                        val limit = dpF(126f)
+                        dx = mx.coerceIn(-limit, limit)
+                        fgLayer.translationX = dx
+                        bgLayer.alpha = 1f
+                        val t = th()
+                        if (dx > 0f) {
+                            bgLayer.setBackgroundColor(t.green)
+                            callLbl.visibility = View.VISIBLE; waLbl.visibility = View.GONE
+                        } else {
+                            bgLayer.setBackgroundColor(t.wa)
+                            callLbl.visibility = View.GONE; waLbl.visibility = View.VISIBLE
+                        }
+                        val thresh = dpF(74f)
+                        if (!buzzed && abs(dx) >= thresh) {
+                            buzzed = true; haptic("medium")
+                        } else if (buzzed && abs(dx) < thresh - dpF(12f)) {
+                            buzzed = false
+                        }
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    fgLayer.setBackgroundColor(th().surface)
+                    val wasDrag = dragging; val finalDx = dx
+                    dragging = false; dx = 0f
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (wasDrag) {
+                        fgLayer.animate().translationX(0f).setDuration(180L).withEndAction { bgLayer.alpha = 0f }.start()
+                        if (ev.actionMasked == MotionEvent.ACTION_UP && abs(finalDx) >= dpF(74f)) {
+                            if (finalDx > 0f) onSwipeCall?.invoke() else onSwipeWa?.invoke()
+                        }
+                        return true
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        haptic("light")
+                        onRowTap?.invoke()
+                        return true
+                    }
+                }
+            }
+            return super.onTouchEvent(ev)
+        }
+    }
+
+    // ==================== TOP DYNAMIC ISLAND AUDIO PLAYER (ZERO COLLISION) ====================
+    private fun togglePlayRec(uriStr: String, title: String = "") {
+        val cur = mediaPlayer
+        if (playingRecUri == uriStr && cur != null) {
+            try {
+                if (cur.isPlaying) cur.pause() else cur.start()
+                updateAudioBarPlayState()
+            } catch (_: Throwable) { stopAudio() }
+            return
+        }
+        stopAudio()
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(this@MainActivity, Uri.parse(uriStr))
+                setOnCompletionListener { stopAudio() }
+                prepare()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    try { playbackParams = playbackParams.setSpeed(playbackSpeed) } catch (_: Throwable) {}
+                }
+                start()
+            }
+            mediaPlayer = mp
+            playingRecUri = uriStr
+            playingRecTitle = title
+            audioExpanded = false
+            showFloatingAudioPlayer()
+            startAudioTicker()
+        } catch (_: Throwable) {
+            stopAudio()
+            Toast.makeText(this, tr("Cannot play recording", "تعذر تشغيل التسجيل"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showFloatingAudioPlayer() {
+        audioBarOverlay?.let { try { rootFrame.removeView(it) } catch (_: Throwable) {} }
+        val mp = mediaPlayer ?: return
+        val t = th()
+
+        val barWrap = FrameLayout(this).apply {
+            elevation = dpF(42f)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+
+        // Sleek Dynamic-Island Frosted Capsule pinned at TOP (never overlaps Dialpad or Bottom Dock!)
+        val capsule = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    if (isDark) Color.parseColor("#F2162032") else Color.parseColor("#F5141C2B"),
+                    if (isDark) Color.parseColor("#F2101827") else Color.parseColor("#F5101725")
+                )
+            ).apply {
+                cornerRadius = dpF(26f)
+                setStroke(dp(1), Color.parseColor("#30FFFFFF"))
+            }
+            elevation = dpF(14f)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            isClickable = true
+            setOnClickListener {
+                haptic("light")
+                audioExpanded = !audioExpanded
+                showFloatingAudioPlayer()
+            }
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val playIco = VectorIconView(this, if (mp.isPlaying) "pause" else "play", Color.WHITE)
+        audioPlayIcon = playIco
+        val playBtn = FrameLayout(this).apply {
+            background = roundBg(t.accent, 18f)
+            addView(playIco, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
+            attachPressScale(this, 0.88f)
+            setOnClickListener {
+                haptic("light")
+                try {
+                    if (mp.isPlaying) mp.pause() else mp.start()
+                    updateAudioBarPlayState()
+                } catch (_: Throwable) {}
+            }
+        }
+        topRow.addView(playBtn, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = playingRecTitle.ifBlank { tr("Call Recording", "تسجيل مكالمة") }
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        val timeTv = TextView(this).apply {
+            text = "${fmtClockMs(mp.currentPosition)} / ${fmtClockMs(mp.duration)}"
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        audioTimeTv = timeTv
+        titleCol.addView(timeTv)
+        topRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val speedBtn = TextView(this).apply {
+            text = if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = roundBg(Color.parseColor("#24FFFFFF"), 12f)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            setOnClickListener {
+                haptic("light")
+                playbackSpeed = when (playbackSpeed) {
+                    1.0f -> 1.5f
+                    1.5f -> 2.0f
+                    else -> 1.0f
+                }
+                text = if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    try { mp.playbackParams = mp.playbackParams.setSpeed(playbackSpeed) } catch (_: Throwable) {}
+                }
+            }
+        }
+        topRow.addView(speedBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+
+        val closeBtn = FrameLayout(this).apply {
+            background = roundBg(Color.parseColor("#20FFFFFF"), 15f)
+            addView(VectorIconView(this@MainActivity, "close", Color.parseColor("#CBD5E1")), FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER))
+            setOnClickListener { haptic("light"); stopAudio() }
+        }
+        topRow.addView(closeBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
+        capsule.addView(topRow)
+
+        if (audioExpanded) {
+            val sb = SeekBar(this).apply {
+                max = kotlin.math.max(1, mp.duration)
+                progress = mp.currentPosition
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) try { mp.seekTo(p) } catch (_: Throwable) {}
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+            }
+            audioSeekBar = sb
+            audioProgressLine = null
+            capsule.addView(sb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            })
+        } else {
+            audioSeekBar = null
+            val track = FrameLayout(this).apply { background = roundBg(Color.parseColor("#24FFFFFF"), 2f) }
+            val fill = View(this).apply { background = roundBg(t.accent, 2f) }
+            audioProgressLine = fill
+            track.addView(fill, FrameLayout.LayoutParams(dp(4), FrameLayout.LayoutParams.MATCH_PARENT))
+            capsule.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)).apply {
+                topMargin = dp(7)
+            })
+        }
+
+        barWrap.addView(capsule, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        audioBarOverlay = barWrap
+        rootFrame.addView(
+            barWrap,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+                setMargins(dp(14), statusBarHeight() + dp(6), dp(14), 0)
+            }
+        )
+        barWrap.translationY = -dpF(70f)
+        barWrap.alpha = 0f
+        barWrap.animate().translationY(0f).alpha(1f).setDuration(220L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+    }
+
+    private fun updateAudioBarPlayState() {
+        val m = mediaPlayer
+        val parent = audioPlayIcon?.parent as? FrameLayout ?: return
+        parent.removeAllViews()
+        val ico = VectorIconView(this, if (m?.isPlaying == true) "pause" else "play", Color.WHITE)
+        audioPlayIcon = ico
+        parent.addView(ico, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
+    }
+
+    private fun startAudioTicker() {
+        audioTicker?.let { mainHandler.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                val mp = mediaPlayer ?: return
+                try {
+                    val pos = mp.currentPosition
+                    val dur = kotlin.math.max(1, mp.duration)
+                    audioSeekBar?.max = dur
+                    audioSeekBar?.progress = pos
+                    audioTimeTv?.text = "${fmtClockMs(pos)} / ${fmtClockMs(dur)}"
+                    val line = audioProgressLine
+                    val trackW = (line?.parent as? View)?.width ?: 0
+                    if (line != null && trackW > 0) {
+                        val w = max(dp(4), (trackW * (pos.toFloat() / dur.toFloat())).roundToInt())
+                        if (line.layoutParams.width != w) {
+                            line.layoutParams.width = w
+                            line.requestLayout()
+                        }
+                    }
+                    mainHandler.postDelayed(this, 280L)
+                } catch (_: Throwable) {}
+            }
+        }
+        audioTicker = r
+        mainHandler.post(r)
+    }
+
+    private fun fmtClockMs(ms: Int): String {
+        val s = max(0, ms / 1000)
+        return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    }
+
+    private fun stopAudio() {
+        audioTicker?.let { mainHandler.removeCallbacks(it) }
+        audioTicker = null
+        try { mediaPlayer?.stop() } catch (_: Throwable) {}
+        try { mediaPlayer?.release() } catch (_: Throwable) {}
+        mediaPlayer = null
+        playingRecUri = null
+        audioBarOverlay?.let { try { rootFrame.removeView(it) } catch (_: Throwable) {} }
+        audioBarOverlay = null
+        audioSeekBar = null
+        audioTimeTv = null
+        audioPlayIcon = null
+        audioProgressLine = null
+    }
+
+    // ==================== ROOT UI SHELL & QUIET-LUXURY FLOATING DOCK ====================
+    private fun recreateUI() {
+        val wasAudio = mediaPlayer != null
+        setupEdgeToEdge()
+        buildRootUI()
+        rebuildPhoneRows()
+        rebuildContactRows()
+        if (activeTab == "stats") renderStatsUI()
+        if (wasAudio) showFloatingAudioPlayer()
+    }
+
+    private fun buildRootUI() {
+        val t = th()
+        rootFrame = FrameLayout(this).apply {
+            background = appBgDrawable()
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+
+        phoneView = buildPhoneView()
+        contactsView = buildContactsView()
+        statsView = buildStatsView()
+
+        val match = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        rootFrame.addView(phoneView, match)
+        rootFrame.addView(contactsView, match)
+        rootFrame.addView(statsView, match)
+
+        // Soft bottom fade scrim so scrolling text melts gently behind the floating dock
+        val bottomFade = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, if (isDark) Color.parseColor("#D90B0F17") else Color.parseColor("#DCF2F5FA"))
+            )
+            elevation = dpF(6f)
+        }
+        rootFrame.addView(
+            bottomFade,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, navBarHeight() + dp(96), Gravity.BOTTOM)
+        )
+
+        // Quiet-Luxury Floating Dialpad FAB (Obsidian in Light, Pearl in Dark — zero loud neon!)
+        fabDialpad = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(t.fabBg, t.fabBg)).apply {
+                cornerRadius = dpF(20f)
+                setStroke(dp(1), t.specular)
+            }
+            elevation = dpF(12f)
+            addView(VectorIconView(this@MainActivity, "dialpad", t.fabFg), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            attachPressScale(this, 0.90f)
+            setOnClickListener { haptic("light"); openDialpad() }
+        }
+        rootFrame.addView(
+            fabDialpad,
+            FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END).apply {
+                marginEnd = dp(18)
+                bottomMargin = navBarHeight() + dp(84)
+            }
+        )
+
+        // Rich Frosted Floating Bottom Dock (94% frosted opacity + specular rim = zero text bleed)
+        dockContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassDockBg()
+            elevation = dpF(14f)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+        }
+        buildDockItems()
+        rootFrame.addView(
+            dockContainer,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM).apply {
+                setMargins(dp(16), 0, dp(16), navBarHeight() + dp(10))
+            }
+        )
+
+        setContentView(rootFrame)
+        switchTab(activeTab, animate = false)
+    }
+
+    private fun buildDockItems() {
+        dockContainer.removeAllViews()
+        val t = th()
+        val tabs = listOf(
+            Triple("phone", "phone", tr("Phone", "الهاتف")),
+            Triple("contacts", "contacts", tr("Contacts", "جهات الاتصال")),
+            Triple("stats", "stats", tr("Stats", "الإحصائيات"))
+        )
+        for ((key, ico, lbl) in tabs) {
+            val active = activeTab == key
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = if (active) roundBg(t.accentSoft, 22f) else null
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                attachPressScale(this, 0.93f)
+                setOnClickListener {
+                    if (activeTab != key) {
+                        haptic("light")
+                        switchTab(key)
+                    }
+                }
+            }
+            val tint = if (active) t.accent else t.textSub
+            item.addView(VectorIconView(this, ico, tint), LinearLayout.LayoutParams(dp(21), dp(21)))
+            item.addView(
+                TextView(this).apply {
+                    text = lbl
+                    textSize = 11f
+                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(tint)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setPadding(0, dp(3), 0, 0)
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            dockContainer.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        }
+    }
+
+    private fun switchTab(tab: String, animate: Boolean = true) {
+        activeTab = tab
+        phoneView.visibility = if (tab == "phone") View.VISIBLE else View.GONE
+        contactsView.visibility = if (tab == "contacts") View.VISIBLE else View.GONE
+        statsView.visibility = if (tab == "stats") View.VISIBLE else View.GONE
+        fabDialpad.visibility = if (tab == "phone") View.VISIBLE else View.GONE
+        buildDockItems()
+        if (tab == "stats") renderStatsUI()
+    }
+
+    // =========================================================================
+    //  INTERACTIVE LIQUID GLASS PHOTO CROPPER (DRAG + PINCH + ZOOM SLIDER)
+    // =========================================================================
+    inner class PhotoCropView(ctx: Context, private val src: Bitmap) : View(ctx) {
+        private val imgMatrix = Matrix()
+        private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(175, 5, 8, 14) }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.argb(220, 255, 255, 255)
+            strokeWidth = dpF(1.6f)
+        }
+        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.argb(72, 255, 255, 255)
+            strokeWidth = dpF(0.8f)
+        }
+        private val cropRect = RectF()
+        private var minScale = 1f
+        private var curScale = 1f
+        private var tx = 0f
+        private var ty = 0f
+        private var initialized = false
+        private var lastX = 0f
+        private var lastY = 0f
+        private var dragging = false
+        var onScaleChanged: ((Float) -> Unit)? = null
+
+        private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                applyScale(curScale * detector.scaleFactor, detector.focusX, detector.focusY)
+                return true
+            }
+        })
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val padH = dpF(18f)
+            val frameW = w - padH * 2f
+            val frameH = min(h * 0.62f, frameW * 0.90f)
+            val left = (w - frameW) / 2f
+            val top = (h - frameH) / 2f
+            cropRect.set(left, top, left + frameW, top + frameH)
+            minScale = max(cropRect.width() / src.width.toFloat(), cropRect.height() / src.height.toFloat())
+            if (!initialized) {
+                initialized = true
+                curScale = minScale * 1.05f
+                tx = cropRect.centerX() - (src.width * curScale) / 2f
+                // Bias slightly upward so faces in portraits start near top-center!
+                ty = cropRect.top - (src.height * curScale - cropRect.height()) * 0.22f
+                clampMatrix()
+            } else {
+                clampMatrix()
+            }
+        }
+
+        fun setZoomFraction(frac: Float) {
+            if (!initialized) return
+            val target = minScale + frac.coerceIn(0f, 1f) * (minScale * 2.5f)
+            applyScale(target, cropRect.centerX(), cropRect.centerY())
+        }
+
+        private fun applyScale(newScale: Float, fx: Float, fy: Float) {
+            val clamped = newScale.coerceIn(minScale, minScale * 3.5f)
+            val ratio = clamped / curScale
+            tx = fx - (fx - tx) * ratio
+            ty = fy - (fy - ty) * ratio
+            curScale = clamped
+            clampMatrix()
+            val frac = ((curScale - minScale) / (minScale * 2.5f)).coerceIn(0f, 1f)
+            onScaleChanged?.invoke(frac)
+            invalidate()
+        }
+
+        private fun clampMatrix() {
+            val imgW = src.width * curScale
+            val imgH = src.height * curScale
+            if (tx > cropRect.left) tx = cropRect.left
+            if (tx + imgW < cropRect.right) tx = cropRect.right - imgW
+            if (ty > cropRect.top) ty = cropRect.top
+            if (ty + imgH < cropRect.bottom) ty = cropRect.bottom - imgH
+            imgMatrix.reset()
+            imgMatrix.postScale(curScale, curScale)
+            imgMatrix.postTranslate(tx, ty)
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = ev.x; lastY = ev.y; dragging = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging && !scaleDetector.isInProgress && ev.pointerCount == 1) {
+                        tx += ev.x - lastX
+                        ty += ev.y - lastY
+                        lastX = ev.x; lastY = ev.y
+                        clampMatrix()
+                        invalidate()
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val idx = if (ev.actionIndex == 0) 1 else 0
+                    if (idx < ev.pointerCount) {
+                        lastX = ev.getX(idx); lastY = ev.getY(idx)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+            }
+            return true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.drawBitmap(src, imgMatrix, null)
+            // Darken outside crop frame
+            canvas.drawRect(0f, 0f, width.toFloat(), cropRect.top, scrimPaint)
+            canvas.drawRect(0f, cropRect.bottom, width.toFloat(), height.toFloat(), scrimPaint)
+            canvas.drawRect(0f, cropRect.top, cropRect.left, cropRect.bottom, scrimPaint)
+            canvas.drawRect(cropRect.right, cropRect.top, width.toFloat(), cropRect.bottom, scrimPaint)
+            // Subtle rule-of-thirds guides
+            val tw = cropRect.width() / 3f
+            val thh = cropRect.height() / 3f
+            canvas.drawLine(cropRect.left + tw, cropRect.top, cropRect.left + tw, cropRect.bottom, gridPaint)
+            canvas.drawLine(cropRect.left + tw * 2f, cropRect.top, cropRect.left + tw * 2f, cropRect.bottom, gridPaint)
+            canvas.drawLine(cropRect.left, cropRect.top + thh, cropRect.right, cropRect.top + thh, gridPaint)
+            canvas.drawLine(cropRect.left, cropRect.top + thh * 2f, cropRect.right, cropRect.top + thh * 2f, gridPaint)
+            // Crisp rounded frame border
+            canvas.drawRoundRect(cropRect, dpF(18f), dpF(18f), borderPaint)
+        }
+
+        fun renderCroppedBitmap(): Bitmap {
+            val outW = 960
+            val outH = max(480, (outW * (cropRect.height() / max(1f, cropRect.width()))).roundToInt())
+            val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val scaleOut = outW.toFloat() / max(1f, cropRect.width())
+            val m = Matrix(imgMatrix)
+            m.postTranslate(-cropRect.left, -cropRect.top)
+            m.postScale(scaleOut, scaleOut)
+            canvas.drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            return out
+        }
+    }
+
+    private fun openPhotoCropper(targetKey: String, src: Bitmap) {
+        closePhotoCropper(true)
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#090C14"))
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(46f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+        }
+
+        val cropView = PhotoCropView(this, src)
+        overlay.addView(
+            cropView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Top Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), statusBarHeight() + dp(14), dp(20), dp(10))
+        }
+        topBar.addView(TextView(this).apply {
+            text = tr("Adjust Photo", "تظبيط الصورة")
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        topBar.addView(TextView(this).apply {
+            text = tr("Drag and zoom to frame the face", "اسحب الصورة وكبّرها لتظبيط الوش داخل الإطار")
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#B6C2D9"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        })
+        overlay.addView(
+            topBar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        )
+
+        // Bottom Controls (Zoom slider + Cancel/Save)
+        val botBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(Color.argb(215, 16, 21, 34), 26f, Color.argb(55, 255, 255, 255), 1f)
+            setPadding(dp(18), dp(14), dp(18), dp(16))
+        }
+        val zoomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        zoomRow.addView(TextView(this).apply {
+            text = "−"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(4), 0, dp(8), 0)
+        })
+        var updatingSlider = false
+        val seek = SeekBar(this).apply {
+            max = 100
+            progress = 4
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser && !updatingSlider) cropView.setZoomFraction(p / 100f)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        cropView.onScaleChanged = { frac ->
+            updatingSlider = true
+            seek.progress = (frac * 100f).roundToInt().coerceIn(0, 100)
+            updatingSlider = false
+        }
+        zoomRow.addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        zoomRow.addView(TextView(this).apply {
+            text = "+"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), 0, dp(4), 0)
+        })
+        botBox.addView(
+            zoomRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        )
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancelBtn = TextView(this).apply {
+            text = tr("Cancel", "إلغاء")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = roundBg(Color.argb(46, 255, 255, 255), 16f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); closePhotoCropper() }
+        }
+        val saveBtn = TextView(this).apply {
+            text = tr("Save Photo", "حفظ الصورة")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#0B101C"))
+            gravity = Gravity.CENTER
+            background = roundBg(Color.WHITE, 16f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("medium")
+                val cropped = cropView.renderCroppedBitmap()
+                ioExec.execute {
+                    val ok = saveCroppedPhotoBitmap(targetKey, cropped)
+                    mainHandler.post {
+                        closePhotoCropper()
+                        if (ok) {
+                            phoneAdapter.notifyDataSetChanged()
+                            contactsAdapter.notifyDataSetChanged()
+                            photoPickCallback?.invoke()
+                            Toast.makeText(this@MainActivity, tr("Photo saved", "تم حفظ الصورة"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(saveBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        botBox.addView(btnRow)
+
+        overlay.addView(
+            botBox,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                setMargins(dp(16), 0, dp(16), dp(16) + navBarHeight())
+            }
+        )
+
+        cropOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.animate().alpha(1f).setDuration(200).start()
+    }
+
+    private fun closePhotoCropper(immediate: Boolean = false) {
+        val ov = cropOverlay ?: return
+        cropOverlay = null
+        if (immediate) {
+            rootFrame.removeView(ov)
+            return
+        }
+        ov.animate().alpha(0f).setDuration(150).withEndAction { rootFrame.removeView(ov) }.start()
+    }
+    // ==================== GLASS HEADERS & MAIN TABS ====================
+    private fun buildHeaderBar(title: String, subtitle: String? = null, extraAction: View? = null): LinearLayout {
+        val t = th()
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassHeaderBg()
+            setPadding(dp(16), statusBarHeight() + dp(10), dp(16), dp(12))
+            elevation = dpF(6f)
+        }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = title
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            gravity = Gravity.LEFT
+            textDirection = View.TEXT_DIRECTION_LTR
+            includeFontPadding = false
+        })
+        if (subtitle != null) {
+            val subTv = TextView(this).apply {
+                text = subtitle
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.textSub)
+                gravity = Gravity.LEFT
+                textDirection = View.TEXT_DIRECTION_LTR
+                setPadding(0, dp(2), 0, 0)
+            }
+            if (title == tr("Contacts", "جهات الاتصال")) contactsCountTv = subTv
+            if (title == tr("Stats", "الإحصائيات")) statsSubTv = subTv
+            titleCol.addView(subTv)
+        }
+        topRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        if (extraAction != null) {
+            topRow.addView(extraAction, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(8) })
+        }
+
+        val themeBtn = FrameLayout(this).apply {
+            background = glassKeyBg(20f)
+            addView(VectorIconView(this@MainActivity, if (isDark) "sun" else "moon", t.text), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            attachPressScale(this, 0.90f)
+            setOnClickListener {
+                haptic("light")
+                isDark = !isDark
+                prefs.edit().putBoolean("dark", isDark).apply()
+                recreateUI()
+            }
+        }
+        topRow.addView(themeBtn, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(8) })
+
+        val menuBtn = FrameLayout(this).apply {
+            background = glassKeyBg(20f)
+            addView(VectorIconView(this@MainActivity, "dots", t.text), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            attachPressScale(this, 0.90f)
+            setOnClickListener {
+                haptic("light")
+                openSettings()
+            }
+        }
+        topRow.addView(menuBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+        hdr.addView(topRow)
+        return hdr
+    }
+
+    private fun buildChipsRow(items: List<Pair<String, String>>, selectedKey: String, onSelect: (String) -> Unit): HorizontalScrollView {
+        val t = th()
+        val hsv = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(2))
+        }
+        val tight = items.size >= 5
+        for ((idx, pair) in items.withIndex()) {
+            val (k, lbl) = pair
+            val active = k == selectedKey
+            val chip = TextView(this).apply {
+                text = lbl
+                textSize = if (tight) 11.8f else 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextColor(if (active) t.chipActiveText else t.textSub)
+                background = roundBg(if (active) t.chipActiveBg else t.chipBg, 16f, if (active) 0 else t.border, if (active) 0f else 1f)
+                setPadding(dp(if (tight) 8 else 15), dp(7), dp(if (tight) 8 else 15), dp(7))
+                setOnClickListener {
+                    haptic("light")
+                    onSelect(k)
+                }
+            }
+            val lp = if (tight) {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < items.lastIndex) marginEnd = dp(5)
+                }
+            } else {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (idx < items.lastIndex) marginEnd = dp(8)
+                }
+            }
+            row.addView(chip, lp)
+        }
+        hsv.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        return hsv
+    }
+
+    private fun buildPhoneView(): FrameLayout {
+        val frame = FrameLayout(this)
+
+        phoneAdapter = PhoneListAdapter()
+        phoneListView = ListView(this).apply {
+            adapter = phoneAdapter
+            divider = null
+            dividerHeight = 0
+            setBackgroundColor(Color.TRANSPARENT)
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(0, statusBarHeight() + dp(116), 0, navBarHeight() + dp(102))
+        }
+        frame.addView(phoneListView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val hdr = buildHeaderBar(tr("Phone", "الهاتف"))
+        val chips = buildChipsRow(
+            listOf(
+                "all" to tr("All", "الكل"),
+                "missed" to tr("Missed", "فائتة"),
+                "recorded" to tr("Recorded", "مسجّلة"),
+                "outgoing" to tr("Outgoing", "صادرة"),
+                "incoming" to tr("Incoming", "واردة")
+            ),
+            phoneFilter
+        ) { k ->
+            phoneFilter = k
+            recreateUI()
+        }
+        hdr.addView(chips)
+        frame.addView(hdr, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        return frame
+    }
+
+    private fun buildContactsView(): FrameLayout {
+        val t = th()
+        val frame = FrameLayout(this)
+
+        contactsAdapter = ContactsListAdapter()
+        contactsListView = ListView(this).apply {
+            adapter = contactsAdapter
+            divider = null
+            dividerHeight = 0
+            setBackgroundColor(Color.TRANSPARENT)
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(0, statusBarHeight() + dp(142), 0, navBarHeight() + dp(102))
+        }
+        frame.addView(contactsListView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val addContactBtn = FrameLayout(this).apply {
+            background = roundBg(t.accentSoft, 20f)
+            addView(VectorIconView(this@MainActivity, "add_person", t.accent), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            attachPressScale(this, 0.90f)
+            setOnClickListener {
+                haptic("light")
+                openAddEditDialog(null, "")
+            }
+        }
+
+        val hdr = buildHeaderBar(
+            tr("Contacts", "جهات الاتصال"),
+            tr("${allContacts.count { !isHiddenPhone(it.phone) }} contacts", "${allContacts.count { !isHiddenPhone(it.phone) }} جهة اتصال"),
+            addContactBtn
+        )
+
+        val searchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundBg(t.surfaceAlt, 16f, t.border, 1f)
+            setPadding(dp(12), dp(6), dp(10), dp(6))
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        searchBox.addView(
+            VectorIconView(this, "search", t.textMuted),
+            LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+        )
+
+        val clearBtn = FrameLayout(this).apply {
+            visibility = if (contactSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+            addView(VectorIconView(this@MainActivity, "close", t.textMuted), FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
+        }
+
+        val searchEt = EditText(this).apply {
+            setText(contactSearchQuery)
+            hint = tr("Search name or number...", "ابحث بالاسم أو الرقم...")
+            textSize = 14f
+            setTextColor(t.text)
+            setHintTextColor(t.textMuted)
+            background = null
+            isSingleLine = true
+            setPadding(0, dp(4), 0, dp(4))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    contactSearchQuery = s?.toString() ?: ""
+                    clearBtn.visibility = if (contactSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+                    rebuildContactRows()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        clearBtn.setOnClickListener {
+            haptic("light")
+            searchEt.setText("")
+        }
+        searchBox.addView(searchEt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        searchBox.addView(clearBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
+
+        hdr.addView(searchBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+        })
+        frame.addView(hdr, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        return frame
+    }
+
+    private fun buildStatsView(): FrameLayout {
+        val frame = FrameLayout(this)
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(dp(16), statusBarHeight() + dp(136), dp(16), navBarHeight() + dp(104))
+        }
+        statsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        scroll.addView(statsContent, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        frame.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val hdr = buildHeaderBar(
+            tr("Stats", "الإحصائيات"),
+            tr("Call overview", "ملخص المكالمات")
+        )
+        val chips = buildChipsRow(
+            listOf(
+                "all" to tr("All Time", "كل الوقت"),
+                "1" to tr("Today", "اليوم"),
+                "7" to tr("7 Days", "7 أيام"),
+                "30" to tr("30 Days", "30 يوم")
+            ),
+            statsPeriod
+        ) { k ->
+            statsPeriod = k
+            recreateUI()
+        }
+        hdr.addView(chips)
+        frame.addView(hdr, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        return frame
+    }
+
+    // ==================== PHONE LIST ENGINE (ZERO TIME CLIPPING) ====================
+    private fun rebuildPhoneRows() {
+        if (!::phoneAdapter.isInitialized) return
+        val visible = allCalls.filter { c ->
+            if (isHiddenPhone(c.phone)) return@filter false
+            when (phoneFilter) {
+                "missed" -> c.type == "missed" || c.type == "rejected"
+                "recorded" -> c.recUri != null
+                "outgoing" -> c.type == "outgoing"
+                "incoming" -> c.type == "incoming"
+                else -> true
+            }
+        }
+
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val todayStart = cal.timeInMillis
+        val yestStart = todayStart - 86_400_000L
+
+        val out = ArrayList<PhoneRow>(visible.size + 16)
+        var lastDay = ""
+        val dayRowByKey = HashMap<String, PhoneRow>()
+        for (c in visible) {
+            val dayLbl = fmtDayLabel(c.date, todayStart, yestStart)
+            if (dayLbl != lastDay) {
+                lastDay = dayLbl
+                dayRowByKey.clear()
+                out.add(PhoneRow(isHeader = true, headerLabel = dayLbl))
+            }
+            if (groupCalls) {
+                val pk = phoneKey(c.phone)
+                val existing = dayRowByKey[pk]
+                if (existing != null) {
+                    existing.dayCount++
+                    continue
+                }
+            }
+            val sub = buildString {
+                append(c.phone)
+                if (c.duration > 0) {
+                    append(" • ")
+                    append(fmtDur(c.duration))
+                } else if (c.type == "missed") {
+                    append(" • ")
+                    append(tr("Missed", "فائتة"))
+                } else if (c.type == "rejected") {
+                    append(" • ")
+                    append(tr("Declined", "مرفوضة"))
+                }
+            }
+            val row = PhoneRow(
+                isHeader = false,
+                call = c,
+                dayCount = 1,
+                timeLabel = fmtClock(c.date),
+                subLabel = sub
+            )
+            if (groupCalls) dayRowByKey[phoneKey(c.phone)] = row
+            out.add(row)
+        }
+        phoneAdapter.setRows(out)
+    }
+
+    inner class PhoneVH(val frame: SwipeRowFrame) {
+        val avatar = AvatarView(this@MainActivity)
+        val nameTv = TextView(this@MainActivity)
+        val subTv = TextView(this@MainActivity)
+        val simTv = TextView(this@MainActivity)
+        val timeTv = TextView(this@MainActivity)
+        val dirBadge = CallDirBadge(this@MainActivity)
+        val recBtn = FrameLayout(this@MainActivity)
+        val divView = View(this@MainActivity)
+
+        init {
+            val t = th()
+            val fg = frame.fgLayer
+            val padV = dp(if (compactMode) 6 else 9)
+            fg.setPadding(dp(16), padV, dp(16), padV)
+            fg.setBackgroundColor(t.surface)
+
+            val avSize = dp(if (compactMode) 42 else 46)
+            fg.addView(avatar, LinearLayout.LayoutParams(avSize, avSize).apply { marginEnd = dp(12) })
+
+            val midCol = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            frame.updateLabels()
+            nameTv.apply {
+                textSize = if (compactMode) 15f else 15.8f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }
+            subTv.apply {
+                textSize = 12.2f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                setPadding(0, dp(3), 0, 0)
+            }
+            midCol.addView(nameTv)
+            midCol.addView(subTv)
+            fg.addView(midCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            })
+
+            // Right column: strictly WRAP_CONTENT & single-line so time NEVER clips!
+            val rightCol = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            }
+            val topMeta = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            }
+            simTv.apply {
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(t.textSub)
+                background = roundBg(t.surfaceAlt, 6f)
+                setPadding(dp(5), dp(1), dp(5), dp(1))
+            }
+            timeTv.apply {
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                isSingleLine = true
+                maxLines = 1
+                includeFontPadding = false
+                textDirection = View.TEXT_DIRECTION_LTR
+            }
+            topMeta.addView(simTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(5)
+            })
+            topMeta.addView(timeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            rightCol.addView(topMeta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            val botMeta = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            }
+            recBtn.apply {
+                background = roundBg(t.accentSoft, 11f)
+                addView(VectorIconView(this@MainActivity, "play", t.accent), FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
+            }
+            botMeta.addView(recBtn, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(6) })
+            botMeta.addView(dirBadge, LinearLayout.LayoutParams(dp(22), dp(22)))
+            rightCol.addView(botMeta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            })
+
+            fg.addView(rightCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            frame.addView(divView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1), Gravity.BOTTOM).apply {
+                marginStart = dp(74)
+                marginEnd = dp(16)
+            })
+        }
+    }
+
+    inner class PhoneListAdapter : BaseAdapter() {
+        private var rows: List<PhoneRow> = emptyList()
+
+        fun setRows(newRows: List<PhoneRow>) {
+            rows = newRows
+            notifyDataSetChanged()
+        }
+
+        override fun getCount(): Int = rows.size
+        override fun getItem(position: Int): Any = rows[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getViewTypeCount(): Int = 2
+        override fun getItemViewType(position: Int): Int = if (rows[position].isHeader) 0 else 1
+        override fun isEnabled(position: Int): Boolean = !rows[position].isHeader
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = rows[position]
+            val t = th()
+            if (row.isHeader) {
+                val tv = (convertView as? TextView) ?: TextView(this@MainActivity).apply {
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(18), dp(14), dp(18), dp(6))
+                }
+                tv.text = row.headerLabel
+                tv.setTextColor(t.textSub)
+                tv.gravity = if (isAr()) Gravity.RIGHT else Gravity.LEFT
+                return tv
+            }
+
+            val c = row.call ?: return View(this@MainActivity)
+            val holder: PhoneVH
+            val view: SwipeRowFrame
+            if (convertView is SwipeRowFrame && convertView.tag is PhoneVH) {
+                view = convertView
+                holder = convertView.tag as PhoneVH
+            } else {
+                view = SwipeRowFrame(this@MainActivity)
+                holder = PhoneVH(view)
+                view.tag = holder
+            }
+
+            holder.avatar.setPhoto(getContactPhoto(c.phone))
+            val isMiss = c.type == "missed" || c.type == "rejected"
+            val dispName = if (row.dayCount > 1) "${c.name} (${row.dayCount})" else c.name
+            holder.nameTv.text = dispName
+            holder.nameTv.setTextColor(if (isMiss) t.red else t.text)
+            holder.subTv.text = row.subLabel
+            holder.subTv.setTextColor(t.textSub)
+
+            if (showSimBadge && c.sim in 1..2) {
+                holder.simTv.visibility = View.VISIBLE
+                holder.simTv.text = "${c.sim}"
+            } else {
+                holder.simTv.visibility = View.GONE
+            }
+
+            holder.timeTv.text = row.timeLabel
+            holder.timeTv.setTextColor(t.textSub)
+            holder.dirBadge.setCallType(c.type)
+
+            val recUri = c.recUri
+            if (recUri != null) {
+                holder.recBtn.visibility = View.VISIBLE
+                holder.recBtn.setOnClickListener {
+                    haptic("light")
+                    togglePlayRec(recUri, c.name)
+                }
+            } else {
+                holder.recBtn.visibility = View.GONE
+                holder.recBtn.setOnClickListener(null)
+            }
+
+            holder.divView.visibility = if (showDividers) View.VISIBLE else View.GONE
+            holder.divView.setBackgroundColor(t.divider)
+
+            view.onSwipeCall = { placeCall(c.phone) }
+            view.onSwipeWa = { openWhatsApp(c.phone) }
+            view.onRowTap = {
+                if (tapAction == "call") {
+                    if (confirmDirectCall) showConfirmCallSheet(c.name, c.phone) else placeCall(c.phone)
+                } else {
+                    openContactDetail(c.name, c.phone)
+                }
+            }
+            return view
+        }
+    }
+
+    // ==================== CONTACTS LIST ENGINE ====================
+    private fun rebuildContactRows() {
+        if (!::contactsAdapter.isInitialized) return
+        val q = contactSearchQuery.trim().lowercase(Locale.getDefault())
+        val visible = allContacts.filter { c ->
+            if (isHiddenPhone(c.phone)) return@filter false
+            if (q.isEmpty()) true
+            else c.name.lowercase(Locale.getDefault()).contains(q) || c.phone.contains(q)
+        }
+        contactsCountTv?.text = tr("${visible.size} contacts", "${visible.size} جهة اتصال")
+
+        val out = ArrayList<ContactRow>(visible.size + 30)
+        val favs = visible.filter { it.starred }
+        if (favs.isNotEmpty() && q.isEmpty()) {
+            out.add(ContactRow(isHeader = true, headerLabel = tr("★ Favorites", "★ المفضلة")))
+            for (c in favs) out.add(ContactRow(isHeader = false, contact = c))
+        }
+        var lastLetter = ""
+        for (c in visible) {
+            val ch = c.name.trim().firstOrNull()?.uppercaseChar() ?: '#'
+            val sec = if (Character.isLetter(ch)) ch.toString() else "#"
+            if (sec != lastLetter) {
+                lastLetter = sec
+                out.add(ContactRow(isHeader = true, headerLabel = sec))
+            }
+            out.add(ContactRow(isHeader = false, contact = c))
+        }
+        contactsAdapter.setRows(out)
+    }
+
+    inner class ContactVH(val frame: SwipeRowFrame) {
+        val avatar = AvatarView(this@MainActivity)
+        val nameTv = TextView(this@MainActivity)
+        val phoneTv = TextView(this@MainActivity)
+        val starIco = VectorIconView(this@MainActivity, "star_filled", th().amber)
+        val divView = View(this@MainActivity)
+
+        init {
+            val t = th()
+            val fg = frame.fgLayer
+            val padV = dp(if (compactMode) 6 else 9)
+            fg.setPadding(dp(16), padV, dp(16), padV)
+            fg.setBackgroundColor(t.surface)
+
+            val avSize = dp(if (compactMode) 42 else 46)
+            fg.addView(avatar, LinearLayout.LayoutParams(avSize, avSize).apply { marginEnd = dp(12) })
+
+            val col = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            nameTv.apply {
+                textSize = if (compactMode) 15f else 15.8f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
+            }
+            phoneTv.apply {
+                textSize = 12.5f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                textDirection = View.TEXT_DIRECTION_LTR
+                setPadding(0, dp(3), 0, 0)
+            }
+            col.addView(nameTv)
+            col.addView(phoneTv)
+            fg.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            fg.addView(starIco, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(8) })
+
+            frame.addView(divView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1), Gravity.BOTTOM).apply {
+                marginStart = dp(74)
+                marginEnd = dp(16)
+            })
+        }
+    }
+
+    inner class ContactsListAdapter : BaseAdapter() {
+        private var rows: List<ContactRow> = emptyList()
+
+        fun setRows(newRows: List<ContactRow>) {
+            rows = newRows
+            notifyDataSetChanged()
+        }
+
+        override fun getCount(): Int = rows.size
+        override fun getItem(position: Int): Any = rows[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getViewTypeCount(): Int = 2
+        override fun getItemViewType(position: Int): Int = if (rows[position].isHeader) 0 else 1
+        override fun isEnabled(position: Int): Boolean = !rows[position].isHeader
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = rows[position]
+            val t = th()
+            if (row.isHeader) {
+                val tv = (convertView as? TextView) ?: TextView(this@MainActivity).apply {
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(18), dp(12), dp(18), dp(5))
+                }
+                tv.text = row.headerLabel
+                tv.setTextColor(t.accent)
+                tv.gravity = if (isAr()) Gravity.RIGHT else Gravity.LEFT
+                return tv
+            }
+
+            val c = row.contact ?: return View(this@MainActivity)
+            val holder: ContactVH
+            val view: SwipeRowFrame
+            if (convertView is SwipeRowFrame && convertView.tag is ContactVH) {
+                view = convertView
+                holder = convertView.tag as ContactVH
+            } else {
+                view = SwipeRowFrame(this@MainActivity)
+                holder = ContactVH(view)
+                view.tag = holder
+            }
+
+            holder.avatar.setPhoto(getContactPhoto(c.phone))
+            holder.nameTv.text = c.name
+            holder.nameTv.setTextColor(t.text)
+            holder.phoneTv.text = c.phone
+            holder.phoneTv.setTextColor(t.textSub)
+            holder.starIco.visibility = if (c.starred) View.VISIBLE else View.GONE
+            holder.divView.visibility = if (showDividers) View.VISIBLE else View.GONE
+            holder.divView.setBackgroundColor(t.divider)
+
+            view.onSwipeCall = { placeCall(c.phone) }
+            view.onSwipeWa = { openWhatsApp(c.phone) }
+            view.onRowTap = { openContactDetail(c) }
+            return view
+        }
+    }
+
+    // ==================== QUIET-LUXURY BORDERLESS LIQUID GLASS DIALPAD ====================
+    private fun openDialpad(prefill: String? = null) {
+        if (prefill != null) dialInput = cleanPhone(prefill)
+        closeDialpad(true)
+        val t = th()
+
+        val overlay = FrameLayout(this).apply {
+            elevation = dpF(26f)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            isClickable = true
+        }
+        val scrim = View(this).apply {
+            setBackgroundColor(Color.argb(if (isDark) 145 else 95, 8, 12, 20))
+            setOnClickListener { closeDialpad() }
+        }
+        overlay.addView(scrim, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSheetBg(32f)
+            setPadding(dp(18), dp(12), dp(18), navBarHeight() + dp(18))
+            isClickable = true
+        }
+
+        // Top subtle handle bar
+        val handle = View(this).apply { background = roundBg(t.border, 3f) }
+        sheet.addView(handle, LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(10)
+        })
+
+        // T9 Live Suggestions Container
+        val t9Box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        dialT9Box = t9Box
+        sheet.addView(t9Box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        // Header Row: Add Contact + Number Display + Backspace
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(12))
+        }
+        val waTintBg = Color.argb(if (isDark) 44 else 28, 37, 211, 102)
+        val addBtn = FrameLayout(this).apply {
+            background = roundBg(t.accentSoft, 15f)
+            addView(VectorIconView(this@MainActivity, "add_person", t.accent), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            attachPressScale(this, 0.90f)
+            setOnClickListener {
+                haptic("light")
+                val n = dialInput
+                closeDialpad()
+                openAddEditDialog(null, n)
+            }
+        }
+        headRow.addView(addBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+
+        val dispTv = TextView(this).apply {
+            textSize = 29f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.START
+            textDirection = View.TEXT_DIRECTION_LTR
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        dialDisplayTv = dispTv
+        headRow.addView(dispTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        // Bulletproof Backspace in matching soft-tinted squircle style
+        val backBtn = FrameLayout(this).apply {
+            background = roundBg(t.surfaceAlt, 15f)
+            isClickable = true
+            isFocusable = true
+            addView(VectorIconView(this@MainActivity, "backspace", t.textSub), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            var holding = false
+            var repeated = false
+            val delRunnable = object : Runnable {
+                override fun run() {
+                    if (!holding) return
+                    repeated = true
+                    if (dialInput.isNotEmpty()) {
+                        haptic("light")
+                        dialInput = dialInput.dropLast(1)
+                        refreshDialpadUI()
+                        mainHandler.postDelayed(this, 75L)
+                    } else {
+                        holding = false
+                    }
+                }
+            }
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(80L).start()
+                        holding = true; repeated = false
+                        mainHandler.removeCallbacks(delRunnable)
+                        mainHandler.postDelayed(delRunnable, 420L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(100L).start()
+                        val wasRep = repeated
+                        holding = false; repeated = false
+                        mainHandler.removeCallbacks(delRunnable)
+                        if (!wasRep && dialInput.isNotEmpty()) {
+                            haptic("light")
+                            dialInput = dialInput.dropLast(1)
+                            refreshDialpadUI()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(100L).start()
+                        holding = false; repeated = false
+                        mainHandler.removeCallbacks(delRunnable)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        headRow.addView(backBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+        sheet.addView(headRow)
+
+        // Borderless floating Apple-style numeric keypad (no heavy boxes!)
+        val keys = listOf(
+            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+            listOf("*" to "", "0" to "+", "#" to "")
+        )
+        for (rowKeys in keys) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+            }
+            for ((idx, pair) in rowKeys.withIndex()) {
+                val (num, sub) = pair
+                val keyBtn = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = null
+                    setOnTouchListener { v, ev ->
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                v.background = roundBg(t.pressTint, 28f)
+                                v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(75L).start()
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                v.background = null
+                                v.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+                            }
+                        }
+                        false
+                    }
+                    setOnClickListener {
+                        haptic("light")
+                        if (dialInput.length < 24) {
+                            dialInput += num
+                            refreshDialpadUI()
+                        }
+                    }
+                    if (num == "0") {
+                        setOnLongClickListener {
+                            haptic("medium")
+                            if (dialInput.length < 24) {
+                                dialInput += "+"
+                                refreshDialpadUI()
+                            }
+                            true
+                        }
+                    }
+                }
+                keyBtn.addView(
+                    TextView(this).apply {
+                        text = num
+                        textSize = if (num == "*" || num == "#") 27f else 28f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(t.text)
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+                if (sub.isNotEmpty()) {
+                    keyBtn.addView(
+                        TextView(this).apply {
+                            text = sub
+                            textSize = 9.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            letterSpacing = 0.10f
+                            setTextColor(t.textMuted)
+                            gravity = Gravity.CENTER
+                            includeFontPadding = false
+                            setPadding(0, dp(2), 0, 0)
+                        },
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    )
+                }
+                row.addView(keyBtn, LinearLayout.LayoutParams(0, dp(60), 1f).apply {
+                    marginStart = dp(if (idx == 0) 0 else 4)
+                    marginEnd = dp(if (idx == 2) 0 else 4)
+                })
+            }
+            sheet.addView(row)
+        }
+
+        // Soft-tinted Quiet-Luxury Bottom Action Row matching Contact Detail
+        val actRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(14), dp(4), dp(2))
+        }
+        fun sideIconBtn(icon: String, bgColor: Int, tint: Int, onClick: () -> Unit): FrameLayout {
+            return FrameLayout(this).apply {
+                background = roundBg(bgColor, 18f)
+                addView(VectorIconView(this@MainActivity, icon, tint), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                attachPressScale(this, 0.91f)
+                setOnClickListener { haptic("light"); onClick() }
+            }
+        }
+
+        actRow.addView(sideIconBtn("copy", t.accentSoft, t.accent) {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                val cleaned = cleanPhone(clip)
+                if (cleaned.isNotEmpty()) {
+                    dialInput = cleaned
+                    refreshDialpadUI()
+                } else {
+                    Toast.makeText(this, tr("No number in clipboard", "لا يوجد رقم في الحافظة"), Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Throwable) {}
+        }, LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(8) })
+
+        actRow.addView(sideIconBtn("whatsapp", waTintBg, t.wa) {
+            if (dialInput.isNotEmpty()) openWhatsApp(dialInput)
+        }, LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(10) })
+
+        val callBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = roundBg(t.greenSoft, 20f, Color.argb(45, Color.red(t.green), Color.green(t.green), Color.blue(t.green)), 1f)
+            addView(VectorIconView(this@MainActivity, "phone", t.green), LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = tr("Call", "اتصال")
+                    textSize = 15.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.green)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), 0, 0, 0)
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            attachPressScale(this, 0.94f)
+            setOnClickListener {
+                val typed = dialInput
+                // Stealth Vault Trigger: typing exact 4-digit PIN + pressing Call opens Hidden Vault silently!
+                if (vaultPin.isNotEmpty() && typed == vaultPin) {
+                    haptic("confirm")
+                    dialInput = ""
+                    closeDialpad()
+                    openStealthVault()
+                    return@setOnClickListener
+                }
+                haptic("medium")
+                if (typed.isNotEmpty()) {
+                    closeDialpad()
+                    placeCall(typed)
+                } else {
+                    val lastVisible = allCalls.firstOrNull { !isHiddenPhone(it.phone) }
+                    if (lastVisible != null) {
+                        dialInput = lastVisible.phone
+                        refreshDialpadUI()
+                    }
+                }
+            }
+        }
+        actRow.addView(callBtn, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(10) })
+
+        actRow.addView(sideIconBtn("chevron_down", t.surfaceAlt, t.textSub) { closeDialpad() }, LinearLayout.LayoutParams(dp(50), dp(50)))
+
+        sheet.addView(actRow)
+        overlay.addView(sheet, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        dialpadOverlay = overlay
+        rootFrame.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        audioBarOverlay?.bringToFront()
+        refreshDialpadUI()
+
+        scrim.alpha = 0f
+        scrim.animate().alpha(1f).setDuration(190L).start()
+        sheet.translationY = dpF(280f)
+        sheet.animate().translationY(0f).setDuration(230L).setInterpolator(DecelerateInterpolator(2.0f)).start()
+    }
+
+    private fun refreshDialpadUI() {
+        dialDisplayTv?.text = dialInput
+        val box = dialT9Box ?: return
+        box.removeAllViews()
+        val q = dialInput.replace(Regex("[^\\d]"), "")
+        if (q.length < 2) return
+        val hits = allContacts.filter {
+            !isHiddenPhone(it.phone) && (it.phone.contains(q) || toT9(it.name).contains(q))
+        }.take(3)
+        val t = th()
+        for (c in hits) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundBg(t.surfaceAlt, 14f)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setOnClickListener {
+                    closeDialpad()
+                    placeCall(c.phone)
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = c.name; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(t.text)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = c.phone; textSize = 12.5f; setTextColor(t.accent)
+            })
+            box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+    }
+
+    private fun toT9(name: String): String {
+        val sb = StringBuilder()
+        for (ch in name.lowercase(Locale.US)) {
+            sb.append(when (ch) {
+                'a', 'b', 'c' -> '2'; 'd', 'e', 'f' -> '3'; 'g', 'h', 'i' -> '4'
+                'j', 'k', 'l' -> '5'; 'm', 'n', 'o' -> '6'; 'p', 'q', 'r', 's' -> '7'
+                't', 'u', 'v' -> '8'; 'w', 'x', 'y', 'z' -> '9'; else -> ch
+            })
+        }
+        return sb.toString()
+    }
+
+    private fun closeDialpad(immediate: Boolean = false) {
+        val ov = dialpadOverlay ?: return
+        dialpadOverlay = null
+        dialDisplayTv = null
+        dialT9Box = null
+        if (immediate || ov.childCount < 2) {
+            try { rootFrame.removeView(ov) } catch (_: Throwable) {}
+            return
+        }
+        ov.getChildAt(0).animate().alpha(0f).setDuration(150L).start()
+        ov.getChildAt(1).animate().translationY(dpF(260f)).setDuration(170L).withEndAction {
+            try { rootFrame.removeView(ov) } catch (_: Throwable) {}
+        }.start()
+    }
+    // =========================================================================
+    //  CONTACT DETAIL SCREEN (EDITORIAL HERO POSTER + FROSTED LIQUID GLASS)
+    // =========================================================================
+    private fun openContactDetail(name: String, phone: String) {
+        val pk = phoneKey(phone)
+        val existing = contactsByKey[pk]
+        if (existing != null) {
+            openContactDetail(existing, false)
+        } else {
+            val temp = ContactItem("tmp_$pk", name.ifBlank { phone }, phone, false)
+            openContactDetail(temp, false)
+        }
+    }
+
+    private fun openContactDetail(contact: ContactItem, keepLogs: Boolean = false) {
+        closeDetailSilently()
+        detailContact = contact
+        if (!keepLogs) detailLogsShown = 25
+
+        val t = th()
+        val pk = phoneKey(contact.phone)
+        val matched = contactsByKey[pk] ?: if (!contact.id.startsWith("tmp_")) contact else null
+        val displayName = (matched?.name ?: contact.name).ifBlank { contact.phone }
+        val phone = contact.phone
+        val isBlocked = blockedNumbers.contains(pk)
+        val isHidden = hiddenKeys.contains(pk)
+        val photo = getContactPhoto(phone)
+
+        val overlay = FrameLayout(this).apply {
+            background = appBgDrawable()
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(26f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+            translationX = dpF(if (isAr()) -28f else 28f)
+        }
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(116) + navBarHeight())
+        }
+
+        // ---- 1. STRICT FIXED-HEIGHT HERO POSTER ----
+        val heroH = statusBarHeight() + dp(320)
+        val heroCorner = dpF(30f)
+        val heroFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                heroH
+            )
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) {
+                    o.setRoundRect(0, -heroCorner.toInt(), v.width, v.height, heroCorner)
+                }
+            }
+            clipToOutline = true
+        }
+
+        val hasPhoto = photo != null
+        val heroTextColor = if (hasPhoto || isDark) Color.WHITE else t.text
+        val heroSubColor = if (hasPhoto || isDark) Color.argb(215, 238, 243, 252) else t.textSub
+        val heroBtnBgColor = if (hasPhoto) Color.argb(92, 10, 14, 24)
+        else if (isDark) Color.argb(120, 28, 35, 50)
+        else Color.argb(215, 255, 255, 255)
+        val heroBtnStroke = if (hasPhoto) Color.argb(72, 255, 255, 255) else t.border
+        val heroBtnIconColor = if (hasPhoto || isDark) Color.WHITE else t.text
+
+        if (photo != null) {
+            // Full-bleed editorial portrait inside fixed Hero rectangle ONLY (no mini avatar!)
+            val posterIv = ImageView(this).apply {
+                setImageBitmap(photo)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setOnClickListener {
+                    haptic("light")
+                    showFullPhotoPreview(photo, displayName)
+                }
+            }
+            heroFrame.addView(
+                posterIv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+
+            // Top readability scrim
+            val topScrim = View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.argb(128, 6, 10, 18), Color.TRANSPARENT)
+                )
+            }
+            heroFrame.addView(
+                topScrim,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    statusBarHeight() + dp(72),
+                    Gravity.TOP
+                )
+            )
+
+            // Bottom editorial scrim for crisp Name & Phone over photo
+            val botScrim = View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(125, 8, 12, 20),
+                        Color.argb(218, 8, 12, 20)
+                    )
+                )
+            }
+            heroFrame.addView(
+                botScrim,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(136),
+                    Gravity.BOTTOM
+                )
+            )
+        } else {
+            // Calm porcelain/obsidian frosted hero when no photo is set
+            heroFrame.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(t.heroTop, t.heroBot)
+            )
+        }
+
+        // Top nav buttons inside Hero (Back & Copy)
+        val heroTopBar = FrameLayout(this).apply {
+            setPadding(dp(16), statusBarHeight() + dp(10), dp(16), 0)
+        }
+        val backBtn = FrameLayout(this).apply {
+            background = roundBg(heroBtnBgColor, 22f, heroBtnStroke, 1f)
+            addView(
+                VectorIconView(this@MainActivity, "back", heroBtnIconColor),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); closeContactDetail() }
+        }
+        heroTopBar.addView(
+            backBtn,
+            FrameLayout.LayoutParams(dp(42), dp(42), Gravity.START or Gravity.TOP)
+        )
+
+        val copyBtn = FrameLayout(this).apply {
+            background = roundBg(heroBtnBgColor, 22f, heroBtnStroke, 1f)
+            addView(
+                VectorIconView(this@MainActivity, "copy", heroBtnIconColor),
+                FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
+            )
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); copyText(phone) }
+        }
+        heroTopBar.addView(
+            copyBtn,
+            FrameLayout.LayoutParams(dp(42), dp(42), Gravity.END or Gravity.TOP)
+        )
+        heroFrame.addView(
+            heroTopBar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        )
+
+        // Hero identity block (anchored cleanly at bottom of Hero)
+        val heroInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), 0, dp(22), dp(20))
+        }
+        if (!hasPhoto) {
+            val av = AvatarView(this).apply {
+                setPhoto(null)
+            }
+            heroInfo.addView(
+                av,
+                LinearLayout.LayoutParams(dp(76), dp(76)).apply { bottomMargin = dp(12) }
+            )
+        }
+
+        val nameTv = TextView(this).apply {
+            text = displayName
+            textSize = 23f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(heroTextColor)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        heroInfo.addView(nameTv)
+
+        val numRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        }
+        val phoneTv = TextView(this).apply {
+            text = phone
+            textSize = 13.5f
+            setTextColor(heroSubColor)
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+        }
+        numRow.addView(phoneTv)
+
+        if (isHidden) {
+            val hidPill = TextView(this).apply {
+                text = tr("Hidden", "مخفي")
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = roundBg(Color.argb(175, 42, 108, 224), 10f)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+            }
+            numRow.addView(
+                hidPill,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            )
+        }
+        if (isBlocked) {
+            val blkPill = TextView(this).apply {
+                text = tr("Blocked", "محظور")
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = roundBg(Color.argb(190, 214, 59, 69), 10f)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+            }
+            numRow.addView(
+                blkPill,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            )
+        }
+        heroInfo.addView(numRow)
+
+        heroFrame.addView(
+            heroInfo,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        )
+        body.addView(heroFrame)
+
+        // ---- 2. FOUR QUIET-LUXURY FROSTED ACTION CARDS (CLEANLY BELOW HERO) ----
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(14), dp(16), dp(6))
+        }
+        val waTintBg = Color.argb(if (isDark) 44 else 28, 37, 211, 102)
+        val smsTintFg = Color.parseColor(if (isDark) "#A79BFF" else "#5B54D6")
+        val smsTintBg = Color.argb(if (isDark) 46 else 26, 124, 115, 255)
+
+        fun buildActionTile(
+            label: String,
+            iconKind: String,
+            iconBg: Int,
+            iconFg: Int,
+            onClick: () -> Unit
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = glassCardBg(20f)
+                setPadding(dp(6), dp(12), dp(6), dp(11))
+                val iconBox = FrameLayout(this@MainActivity).apply {
+                    background = roundBg(iconBg, 14f)
+                    addView(
+                        VectorIconView(this@MainActivity, iconKind, iconFg),
+                        FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                    )
+                }
+                addView(iconBox, LinearLayout.LayoutParams(dp(42), dp(42)))
+                val lbl = TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.text)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(7), 0, 0)
+                }
+                addView(lbl)
+                attachPressScale(this, 0.94f)
+                setOnClickListener { haptic("light"); onClick() }
+            }
+        }
+
+        val actionSpecs = listOf(
+            Triple(tr("Call", "اتصال"), "phone", Pair(t.greenSoft, t.green)),
+            Triple(tr("WhatsApp", "واتساب"), "whatsapp", Pair(waTintBg, t.wa)),
+            Triple(tr("Telegram", "تليجرام"), "telegram", Pair(t.accentSoft, t.accent)),
+            Triple(tr("SMS", "رسالة"), "sms", Pair(smsTintBg, smsTintFg))
+        )
+        actionSpecs.forEachIndexed { idx, spec ->
+            val tile = buildActionTile(spec.first, spec.second, spec.third.first, spec.third.second) {
+                when (idx) {
+                    0 -> if (confirmDirectCall) showConfirmCallSheet(displayName, phone) else placeCall(phone)
+                    1 -> openWhatsApp(phone)
+                    2 -> openTelegram(phone)
+                    3 -> openSms(phone)
+                }
+            }
+            actionsRow.addView(
+                tile,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(8)
+                }
+            )
+        }
+        body.addView(actionsRow)
+
+        // ---- 3. CONTACT INSIGHTS CARD (HUMAN-READABLE + ANSWER RATE + WHO CALLS MORE) ----
+        val cLogs = allCalls.filter { phoneKey(it.phone) == pk }
+        val connectedLogs = cLogs.filter { it.duration >= 1 }
+        val outConn = connectedLogs.count { it.type == "outgoing" }
+        val inConn = connectedLogs.count { it.type == "incoming" }
+        val attemptsCount = cLogs.count { it.type == "outgoing" && it.duration == 0 }
+        val missedCount = cLogs.count { it.type == "missed" || it.type == "rejected" }
+        val totalTalkSec = connectedLogs.sumOf { it.duration }
+        val ansRate = if (cLogs.isNotEmpty()) ((connectedLogs.size * 100f) / cLogs.size).roundToInt() else 0
+        val longestC = connectedLogs.maxByOrNull { it.duration }?.duration ?: 0
+        val avgC = if (connectedLogs.isNotEmpty()) totalTalkSec / connectedLogs.size else 0
+
+        val cHours = IntArray(24)
+        val cCal = Calendar.getInstance()
+        for (cl in connectedLogs) {
+            cCal.timeInMillis = cl.date
+            val h = cCal.get(Calendar.HOUR_OF_DAY)
+            if (h in 0..23) cHours[h]++
+        }
+        val cPeakH = cHours.indices.maxByOrNull { cHours[it] } ?: -1
+        val cPeakCnt = if (cPeakH >= 0) cHours[cPeakH] else 0
+        fun fmtHr(h: Int): String {
+            val h12 = when { h == 0 -> 12; h > 12 -> h - 12; else -> h }
+            return if (isAr()) { if (h < 12) "$h12 ص" else "$h12 م" } else { if (h < 12) "$h12 AM" else "$h12 PM" }
+        }
+
+        val insightsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardBg(24f)
+            setPadding(dp(16), dp(15), dp(16), dp(16))
+        }
+        insightsCard.addView(
+            TextView(this).apply {
+                text = tr("Contact Insights", "ملخص التواصل")
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.text)
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                setPadding(dp(2), 0, dp(2), dp(12))
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+
+        val metricsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun metricTile(value: String, label: String, valColor: Int): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = roundBg(t.surfaceAlt, 16f, t.border, 0.7f)
+                setPadding(dp(6), dp(12), dp(6), dp(12))
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = value
+                        textSize = 16.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(valColor)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = label
+                        textSize = 11f
+                        setTextColor(t.textSub)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        setPadding(0, dp(4), 0, 0)
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+        }
+        metricsRow.addView(
+            metricTile(fmtDur(totalTalkSec), tr("Talk Time", "وقت كلامكم"), t.accent),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        metricsRow.addView(
+            metricTile(connectedLogs.size.toString(), tr("Connected", "مكتملة"), t.text),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) }
+        )
+        metricsRow.addView(
+            metricTile("$ansRate%", tr("Answer Rate", "نسبة الرد"), if (ansRate >= 50) t.green else t.amber),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) }
+        )
+        insightsCard.addView(metricsRow)
+
+        if (connectedLogs.isNotEmpty()) {
+            val outW = max(0.08f, outConn.toFloat() / connectedLogs.size.toFloat())
+            val inW = max(0.08f, inConn.toFloat() / connectedLogs.size.toFloat())
+            val splitBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            splitBar.addView(View(this).apply { background = roundBg(t.green, 5f) }, LinearLayout.LayoutParams(0, dp(7), outW))
+            splitBar.addView(View(this), LinearLayout.LayoutParams(dp(4), dp(7)))
+            splitBar.addView(View(this).apply { background = roundBg(t.accent, 5f) }, LinearLayout.LayoutParams(0, dp(7), inW))
+            insightsCard.addView(
+                splitBar,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(13); bottomMargin = dp(6)
+                }
+            )
+            val splitRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            splitRow.addView(
+                TextView(this).apply {
+                    text = if (isAr()) "إنت اتصلت: $outConn" else "You called: $outConn"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.green)
+                    gravity = Gravity.START
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            splitRow.addView(
+                TextView(this).apply {
+                    text = if (isAr()) "هو اتصل: $inConn" else "Called you: $inConn"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.accent)
+                    gravity = Gravity.END
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            insightsCard.addView(splitRow)
+        }
+
+        // Concise bottom facts inside Insights card
+        val factsLines = ArrayList<String>()
+        if (longestC > 0) {
+            factsLines.add(
+                if (isAr()) "أطول مكالمة: ${fmtDur(longestC)}  •  المتوسط: ${fmtDur(avgC)}"
+                else "Longest: ${fmtDur(longestC)}  •  Avg: ${fmtDur(avgC)}"
+            )
+        }
+        val missParts = ArrayList<String>()
+        if (missedCount > 0) missParts.add(if (isAr()) "فائتة: $missedCount" else "Missed: $missedCount")
+        if (attemptsCount > 0) missParts.add(if (isAr()) "محاولات بدون رد: $attemptsCount" else "No answer: $attemptsCount")
+        if (cPeakCnt > 0) missParts.add(if (isAr()) "أكتر وقت: ${fmtHr(cPeakH)}" else "Peak: ${fmtHr(cPeakH)}")
+        if (missParts.isNotEmpty()) factsLines.add(missParts.joinToString("  •  "))
+
+        if (factsLines.isNotEmpty()) {
+            val factsBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundBg(t.surfaceAlt, 14f)
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+            }
+            factsLines.forEachIndexed { i, ln ->
+                factsBox.addView(
+                    TextView(this).apply {
+                        text = ln
+                        textSize = 11.5f
+                        setTextColor(t.textSub)
+                        gravity = Gravity.CENTER
+                        if (i > 0) setPadding(0, dp(3), 0, 0)
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+            insightsCard.addView(
+                factsBox,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(10)
+                }
+            )
+        }
+
+        body.addView(
+            insightsCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(16), dp(10), dp(16), dp(10))
+            }
+        )
+
+        // ---- 4. CALL LOGS CARD (IN-PLACE "SHOW MORE" — ZERO SCROLL JUMP!) ----
+        val logsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardBg(24f)
+            setPadding(dp(16), dp(15), dp(16), dp(14))
+        }
+        logsCard.addView(
+            TextView(this).apply {
+                text = if (isAr()) "سجل المكالمات (${cLogs.size})" else "CALL LOGS (${cLogs.size})"
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.textSub)
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                setPadding(dp(2), 0, dp(2), dp(8))
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+
+        val logsListBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        logsCard.addView(logsListBox)
+
+        fun buildCallLogRowView(call: CallItem, addDividerAbove: Boolean): LinearLayout {
+            val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (addDividerAbove && showDividers) {
+                holder.addView(
+                    View(this).apply { setBackgroundColor(t.divider) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        marginStart = dp(46)
+                    }
+                )
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(11), dp(2), dp(11))
+            }
+            val dirBadge = CallDirBadge(this).apply { setCallType(call.type) }
+            row.addView(dirBadge, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
+
+            val infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val typeLabel = when (call.type) {
+                "incoming" -> tr("Incoming", "واردة")
+                "missed" -> tr("Missed", "فائتة")
+                "rejected" -> tr("Rejected", "مرفوضة")
+                else -> tr("Outgoing", "صادرة")
+            }
+            val titleStr = when {
+                call.duration >= 1 -> if (isAr()) "$typeLabel • ⁧${fmtDur(call.duration)}⁩" else "$typeLabel • ${fmtDur(call.duration)}"
+                call.type == "outgoing" -> tr("Outgoing (No answer)", "صادرة (لم يتم الرد)")
+                else -> typeLabel
+            }
+            infoCol.addView(
+                TextView(this).apply {
+                    text = titleStr
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (call.type == "missed" || call.type == "rejected") t.red else t.text)
+                    gravity = Gravity.START
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+
+            val dateSubRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(2), 0, 0)
+            }
+            dateSubRow.addView(
+                TextView(this).apply {
+                    text = fmtFullDateTime(call.date)
+                    textSize = 12f
+                    setTextColor(t.textSub)
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            if (showSimBadge && call.sim > 0) {
+                dateSubRow.addView(
+                    TextView(this).apply {
+                        text = "SIM ${call.sim}"
+                        textSize = 9.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(t.textSub)
+                        background = roundBg(t.surfaceAlt, 6f, t.border, 0.7f)
+                        setPadding(dp(5), dp(1), dp(5), dp(1))
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = dp(6) }
+                )
+            }
+            infoCol.addView(dateSubRow)
+            row.addView(infoCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            if (call.recUri != null) {
+                val uriStr = call.recUri!!
+                val playBtn = FrameLayout(this)
+                fun syncPlayBtn() {
+                    val isPlayingThis = playingRecUri == uriStr && mediaPlayer?.isPlaying == true
+                    playBtn.removeAllViews()
+                    playBtn.background = roundBg(if (isPlayingThis) t.accent else t.accentSoft, 20f)
+                    playBtn.addView(
+                        VectorIconView(
+                            this@MainActivity,
+                            if (isPlayingThis) "pause" else "play",
+                            if (isPlayingThis) Color.WHITE else t.accent
+                        ),
+                        FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER)
+                    )
+                }
+                syncPlayBtn()
+                attachPressScale(playBtn)
+                playBtn.setOnClickListener {
+                    haptic("light")
+                    togglePlayRec(uriStr, displayName)
+                    syncPlayBtn()
+                }
+                row.addView(playBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
+            }
+            holder.addView(row)
+            return holder
+        }
+
+        if (cLogs.isEmpty()) {
+            logsListBox.addView(TextView(this).apply {
+                text = tr("No call history yet", "لا يوجد سجل مكالمات حتى الآن")
+                textSize = 13.5f
+                setTextColor(t.textMuted)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(20), 0, dp(20))
+            })
+        } else {
+            var renderedCount = min(detailLogsShown, cLogs.size)
+            for (i in 0 until renderedCount) {
+                logsListBox.addView(buildCallLogRowView(cLogs[i], i > 0))
+            }
+            if (cLogs.size > renderedCount) {
+                val moreBtn = TextView(this).apply {
+                    text = tr(
+                        "Show more (${cLogs.size - renderedCount} left)",
+                        "عرض المزيد (${cLogs.size - renderedCount} متبقية)"
+                    )
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.accent)
+                    gravity = Gravity.CENTER
+                    background = roundBg(t.accentSoft, 14f)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    attachPressScale(this)
+                }
+                moreBtn.setOnClickListener {
+                    haptic("light")
+                    val nextEnd = min(renderedCount + 30, cLogs.size)
+                    for (i in renderedCount until nextEnd) {
+                        logsListBox.addView(buildCallLogRowView(cLogs[i], i > 0))
+                    }
+                    renderedCount = nextEnd
+                    detailLogsShown = renderedCount
+                    val left = cLogs.size - renderedCount
+                    if (left > 0) {
+                        moreBtn.text = tr("Show more ($left left)", "عرض المزيد ($left متبقية)")
+                    } else {
+                        moreBtn.visibility = View.GONE
+                    }
+                }
+                logsCard.addView(
+                    moreBtn,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(10) }
+                )
+            }
+        }
+        body.addView(
+            logsCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(16), 0, dp(16), dp(12)) }
+        )
+
+        scroll.addView(body)
+        overlay.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Soft bottom fade scrim behind floating pill
+        val bottomFade = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, Color.argb(if (isDark) 215 else 210, Color.red(t.bgBottom), Color.green(t.bgBottom), Color.blue(t.bgBottom)))
+            )
+            isClickable = false
+        }
+        overlay.addView(
+            bottomFade,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(96) + navBarHeight(),
+                Gravity.BOTTOM
+            )
+        )
+
+        // ---- 5. FLOATING 94%-FROSTED BOTTOM ACTION PILL (FAVORITE / EDIT / SHARE / MORE) ----
+        val bottomPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = glassDockBg()
+            elevation = dpF(12f)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+
+        fun pillAction(
+            iconKind: String,
+            label: String,
+            tint: Int,
+            onClick: () -> Unit
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                addView(
+                    VectorIconView(this@MainActivity, iconKind, tint),
+                    LinearLayout.LayoutParams(dp(20), dp(20))
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = label
+                        textSize = 10.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(tint)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        setPadding(0, dp(3), 0, 0)
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+                attachPressScale(this)
+                setOnClickListener { haptic("light"); onClick() }
+            }
+        }
+
+        val isStarred = matched?.starred == true
+        bottomPill.addView(
+            pillAction(
+                if (isStarred) "star_filled" else "star",
+                tr("Favorite", "المفضلة"),
+                if (isStarred) t.amber else t.textSub
+            ) {
+                if (matched != null) {
+                    toggleContactStarred(matched)
+                } else {
+                    Toast.makeText(this, tr("Save contact first", "احفظ جهة الاتصال أولاً"), Toast.LENGTH_SHORT).show()
+                }
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        bottomPill.addView(
+            pillAction(
+                "edit",
+                if (matched != null) tr("Edit", "تعديل") else tr("Save", "حفظ"),
+                t.accent
+            ) {
+                openAddEditDialog(matched, phone)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        bottomPill.addView(
+            pillAction("share", tr("Share", "مشاركة"), t.textSub) {
+                try {
+                    val shareTxt = if (displayName != phone) "$displayName\n$phone" else phone
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareTxt)
+                    }
+                    startActivity(Intent.createChooser(intent, tr("Share Contact", "مشاركة جهة الاتصال")))
+                } catch (_: Throwable) {}
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        bottomPill.addView(
+            pillAction("dots", tr("More", "المزيد"), t.text) {
+                showContactMoreSheet(displayName, phone, matched)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        overlay.addView(
+            bottomPill,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(62),
+                Gravity.BOTTOM
+            ).apply {
+                setMargins(dp(18), 0, dp(18), dp(14) + navBarHeight())
+            }
+        )
+
+        detailOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.animate().alpha(1f).translationX(0f).setDuration(210)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun closeDetailSilently() {
+        detailOverlay?.let { rootFrame.removeView(it) }
+        detailOverlay = null
+    }
+
+    private fun closeContactDetail(immediate: Boolean = false) {
+        val ov = detailOverlay ?: return
+        detailOverlay = null
+        detailContact = null
+        // Intentionally NEVER stops audio so Top Dynamic Island keeps playing!
+        if (immediate) {
+            rootFrame.removeView(ov)
+            return
+        }
+        ov.animate().alpha(0f).translationX(dpF(if (isAr()) -24f else 24f)).setDuration(170)
+            .withEndAction { rootFrame.removeView(ov) }.start()
+    }
+
+    private fun toggleContactStarred(c: ContactItem) {
+        val next = !c.starred
+        ioExec.execute {
+            try {
+                val cv = ContentValues().apply { put(ContactsContract.Contacts.STARRED, if (next) 1 else 0) }
+                contentResolver.update(
+                    ContactsContract.Contacts.CONTENT_URI,
+                    cv,
+                    "${ContactsContract.Contacts._ID}=?",
+                    arrayOf(c.id)
+                )
+                c.starred = next
+                mainHandler.post {
+                    rebuildContactRows()
+                    if (detailContact != null && phoneKey(detailContact!!.phone) == phoneKey(c.phone)) {
+                        openContactDetail(c, true)
+                    }
+                    Toast.makeText(
+                        this,
+                        if (next) tr("Added to favorites", "تمت الإضافة للمفضلة")
+                        else tr("Removed from favorites", "تمت الإزالة من المفضلة"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    // =========================================================================
+    //  LIQUID GLASS SHEETS: MORE (HIDE / BLOCK / DELETE), CONFIRMATIONS, PHOTO
+    // =========================================================================
+    private fun showContactMoreSheet(displayName: String, phone: String, matched: ContactItem?) {
+        val t = th()
+        val pk = phoneKey(phone)
+        val isBlocked = blockedNumbers.contains(pk)
+        val isHidden = hiddenKeys.contains(pk)
+
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(128, 6, 10, 20))
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(34f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+        }
+        fun dismiss() {
+            backdrop.animate().alpha(0f).setDuration(150).withEndAction {
+                rootFrame.removeView(backdrop)
+            }.start()
+        }
+        backdrop.setOnClickListener { dismiss() }
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSheetBg(30f)
+            isClickable = true
+            setPadding(dp(20), dp(12), dp(20), dp(22) + navBarHeight())
+            translationY = dpF(240f)
+        }
+        val handle = View(this).apply { background = roundBg(t.divider, 3f) }
+        sheet.addView(
+            handle,
+            LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        )
+        sheet.addView(TextView(this).apply {
+            text = displayName
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(4), 0, dp(4), dp(12))
+        })
+
+        fun sheetRow(
+            iconKind: String,
+            title: String,
+            subtitle: String,
+            iconBg: Int,
+            iconFg: Int,
+            titleColor: Int = t.text,
+            onClick: () -> Unit
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundBg(t.surfaceAlt, 18f, t.border, 0.8f)
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                val icBox = FrameLayout(this@MainActivity).apply {
+                    background = roundBg(iconBg, 13f)
+                    addView(
+                        VectorIconView(this@MainActivity, iconKind, iconFg),
+                        FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
+                    )
+                }
+                addView(icBox, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(13) })
+                val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(TextView(this@MainActivity).apply {
+                    text = title
+                    textSize = 14.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(titleColor)
+                })
+                col.addView(TextView(this@MainActivity).apply {
+                    text = subtitle
+                    textSize = 11.5f
+                    setTextColor(t.textSub)
+                    setPadding(0, dp(2), 0, 0)
+                })
+                addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                attachPressScale(this, 0.97f)
+                setOnClickListener {
+                    haptic("light")
+                    dismiss()
+                    onClick()
+                }
+            }
+        }
+
+        // 1. Hide / Unhide Contact (Stealth Vault)
+        val hideRow = sheetRow(
+            if (isHidden) "eye" else "eye_off",
+            if (isHidden) tr("Unhide Contact", "إظهار جهة الاتصال") else tr("Hide Contact", "إخفاء جهة الاتصال"),
+            if (isHidden) tr("Return to Phone, Contacts & Stats", "إعادتها لسجل الهاتف والأسماء والإحصائيات")
+            else tr("Move to private PIN space", "نقلها للمساحة السرية برمز PIN"),
+            t.accentSoft,
+            t.accent
+        ) {
+            if (isHidden) {
+                hiddenKeys.remove(pk)
+                saveVaultPrefs()
+                rebuildPhoneRows()
+                rebuildContactRows()
+                renderStatsUI()
+                Toast.makeText(this, tr("Contact unhidden", "تم إظهار جهة الاتصال"), Toast.LENGTH_SHORT).show()
+                closeContactDetail()
+            } else {
+                val performHide = {
+                    hiddenKeys.add(pk)
+                    saveVaultPrefs()
+                    rebuildPhoneRows()
+                    rebuildContactRows()
+                    renderStatsUI()
+                    Toast.makeText(this, tr("Moved to private space", "تم الإخفاء في المساحة السرية"), Toast.LENGTH_SHORT).show()
+                    closeContactDetail()
+                }
+                if (vaultPin.isEmpty()) {
+                    openPinSetupSheet(isChanging = false) { performHide() }
+                } else {
+                    performHide()
+                }
+            }
+        }
+        sheet.addView(
+            hideRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
+
+        // 2. Block / Unblock (always opens sleek confirmation sheet!)
+        val blockRow = sheetRow(
+            "block",
+            if (isBlocked) tr("Unblock Number", "إلغاء حظر الرقم") else tr("Block Number", "حظر الرقم"),
+            if (isBlocked) tr("Allow incoming calls from this number", "السماح بالمكالمات الواردة من هذا الرقم")
+            else tr("Automatically reject incoming calls", "رفض المكالمات الواردة تلقائياً"),
+            if (isBlocked) t.greenSoft else t.redSoft,
+            if (isBlocked) t.green else t.red,
+            if (isBlocked) t.text else t.red
+        ) {
+            showConfirmBlockSheet(displayName, phone, isBlocked)
+        }
+        sheet.addView(
+            blockRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
+
+        // 3. Delete Contact (when saved in system contacts)
+        if (matched != null) {
+            val delRow = sheetRow(
+                "trash",
+                tr("Delete Contact", "حذف جهة الاتصال"),
+                tr("Remove permanently from device", "حذفها نهائياً من الهاتف"),
+                t.redSoft,
+                t.red,
+                t.red
+            ) {
+                showConfirmDeleteSheet(matched)
+            }
+            sheet.addView(
+                delRow,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(12) }
+            )
+        }
+
+        val cancelBtn = TextView(this).apply {
+            text = tr("Cancel", "إلغاء")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.textSub)
+            gravity = Gravity.CENTER
+            background = roundBg(t.chipBg, 16f, t.border, 0.8f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); dismiss() }
+        }
+        sheet.addView(cancelBtn)
+
+        backdrop.addView(
+            sheet,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        )
+        rootFrame.addView(
+            backdrop,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        backdrop.animate().alpha(1f).setDuration(180).start()
+        sheet.animate().translationY(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun showConfirmBlockSheet(displayName: String, phone: String, currentlyBlocked: Boolean) {
+        val t = th()
+        val pk = phoneKey(phone)
+        showGlassConfirmDialog(
+            iconKind = "block",
+            iconBg = if (currentlyBlocked) t.greenSoft else t.redSoft,
+            iconFg = if (currentlyBlocked) t.green else t.red,
+            title = if (currentlyBlocked) tr("Unblock $displayName?", "إلغاء حظر $displayName؟")
+            else tr("Block $displayName?", "حظر $displayName؟"),
+            message = if (currentlyBlocked) {
+                tr("Incoming calls from $phone will ring normally again.", "ستستقبل المكالمات من $phone بشكل طبيعي مرة أخرى.")
+            } else {
+                tr("Incoming calls from $phone will be silently rejected.", "سيتم رفض أي مكالمة واردة من $phone تلقائياً.")
+            },
+            confirmLabel = if (currentlyBlocked) tr("Unblock", "إلغاء الحظر") else tr("Block", "حظر"),
+            confirmBg = if (currentlyBlocked) t.green else t.red
+        ) {
+            if (currentlyBlocked) {
+                blockedNumbers.remove(pk)
+                saveBlocklistPrefs()
+                Toast.makeText(this, tr("Number unblocked", "تم إلغاء الحظر"), Toast.LENGTH_SHORT).show()
+            } else {
+                blockedNumbers.add(pk)
+                saveBlocklistPrefs()
+                Toast.makeText(this, tr("Number blocked", "تم حظر الرقم"), Toast.LENGTH_SHORT).show()
+            }
+            detailContact?.let { openContactDetail(it, true) }
+        }
+    }
+
+    private fun showConfirmDeleteSheet(contact: ContactItem) {
+        val t = th()
+        showGlassConfirmDialog(
+            iconKind = "trash",
+            iconBg = t.redSoft,
+            iconFg = t.red,
+            title = tr("Delete ${contact.name}?", "حذف ${contact.name}؟"),
+            message = tr(
+                "This contact will be permanently deleted from your phone.",
+                "سيتم حذف جهة الاتصال نهائياً من الهاتف ولا يمكن التراجع عن ذلك."
+            ),
+            confirmLabel = tr("Delete", "حذف"),
+            confirmBg = t.red
+        ) {
+            ioExec.execute {
+                val ok = deleteContactFromSystem(contact.id)
+                val pk = phoneKey(contact.phone)
+                removeContactPhoto(pk)
+                hiddenKeys.remove(pk)
+                saveVaultPrefs()
+                mainHandler.post {
+                    if (ok) {
+                        Toast.makeText(this, tr("Contact deleted", "تم حذف جهة الاتصال"), Toast.LENGTH_SHORT).show()
+                        closeContactDetail()
+                        loadAllDataAsync()
+                    } else {
+                        Toast.makeText(this, tr("Could not delete contact", "تعذر حذف جهة الاتصال"), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showConfirmCallSheet(name: String, phone: String) {
+        val t = th()
+        showGlassConfirmDialog(
+            iconKind = "phone",
+            iconBg = t.greenSoft,
+            iconFg = t.green,
+            title = tr("Call $name?", "الاتصال بـ $name؟"),
+            message = phone,
+            confirmLabel = tr("Call Now", "اتصال الآن"),
+            confirmBg = t.green
+        ) {
+            placeCall(phone)
+        }
+    }
+
+    private fun showGlassConfirmDialog(
+        iconKind: String,
+        iconBg: Int,
+        iconFg: Int,
+        title: String,
+        message: String,
+        confirmLabel: String,
+        confirmBg: Int,
+        onConfirm: () -> Unit
+    ) {
+        val t = th()
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(145, 6, 10, 20))
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(38f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+        }
+        fun dismiss() {
+            backdrop.animate().alpha(0f).setDuration(150).withEndAction {
+                rootFrame.removeView(backdrop)
+            }.start()
+        }
+        backdrop.setOnClickListener { dismiss() }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = glassCardBg(28f)
+            isClickable = true
+            setPadding(dp(22), dp(24), dp(22), dp(20))
+            scaleX = 0.92f
+            scaleY = 0.92f
+        }
+
+        val icBox = FrameLayout(this).apply {
+            background = roundBg(iconBg, 22f)
+            addView(
+                VectorIconView(this@MainActivity, iconKind, iconFg),
+                FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+            )
+        }
+        card.addView(icBox, LinearLayout.LayoutParams(dp(56), dp(56)).apply { bottomMargin = dp(14) })
+
+        card.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            gravity = Gravity.CENTER
+        })
+        card.addView(TextView(this).apply {
+            text = message
+            textSize = 13.5f
+            setTextColor(t.textSub)
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(8), dp(4), dp(20))
+        })
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancelBtn = TextView(this).apply {
+            text = tr("Cancel", "إلغاء")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            gravity = Gravity.CENTER
+            background = roundBg(t.surfaceAlt, 16f, t.border, 0.9f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); dismiss() }
+        }
+        val okBtn = TextView(this).apply {
+            text = confirmLabel
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = roundBg(confirmBg, 16f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("medium")
+                dismiss()
+                onConfirm()
+            }
+        }
+        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(
+            okBtn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
+        )
+        card.addView(
+            btnRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        backdrop.addView(
+            card,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ).apply { setMargins(dp(26), 0, dp(26), 0) }
+        )
+        rootFrame.addView(
+            backdrop,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        backdrop.animate().alpha(1f).setDuration(170).start()
+        card.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun closePhotoPreview() {
+        val v = photoPreviewOverlay ?: return
+        photoPreviewOverlay = null
+        v.animate().alpha(0f).setDuration(160).withEndAction {
+            rootFrame.removeView(v)
+        }.start()
+    }
+
+    private fun showFullPhotoPreview(bmp: Bitmap, title: String) {
+        closePhotoPreview()
+        val viewer = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(242, 6, 9, 16))
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(40f)
+            alpha = 0f
+        }
+        photoPreviewOverlay = viewer
+        fun dismiss() { closePhotoPreview() }
+        val iv = ImageView(this).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setOnClickListener { dismiss() }
+        }
+        viewer.addView(
+            iv,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val topBar = FrameLayout(this).apply {
+            setPadding(dp(16), statusBarHeight() + dp(12), dp(16), dp(12))
+        }
+        val closeBtn = FrameLayout(this).apply {
+            background = roundBg(Color.argb(120, 255, 255, 255), 22f)
+            addView(
+                VectorIconView(this@MainActivity, "close", Color.WHITE),
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+            )
+            attachPressScale(this)
+            setOnClickListener { dismiss() }
+        }
+        topBar.addView(closeBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL))
+        topBar.addView(
+            TextView(this).apply {
+                text = title
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL
+            )
+        )
+        viewer.addView(
+            topBar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        )
+        rootFrame.addView(
+            viewer,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        viewer.animate().alpha(1f).setDuration(180).start()
+    }
+
+    // =========================================================================
+    //  ADD / EDIT CONTACT LIQUID GLASS SHEET (WITH PHOTO PICKER)
+    // =========================================================================
+    private fun openAddEditDialog(contact: ContactItem?, prefillPhone: String) {
+        closeEditSheet(true)
+        val t = th()
+        val initialPhone = contact?.phone ?: prefillPhone
+        val pkInitial = phoneKey(initialPhone)
+
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(138, 6, 10, 20))
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(36f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+        }
+        backdrop.setOnClickListener { closeEditSheet() }
+
+        val editScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = false
+        }
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardBg(28f)
+            isClickable = true
+            setPadding(dp(20), dp(16), dp(20), dp(20))
+            translationY = dpF(-36f)
+        }
+
+        val handle = View(this).apply { background = roundBg(t.divider, 3f) }
+        sheet.addView(
+            handle,
+            LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(12)
+            }
+        )
+
+        val titleTv = TextView(this).apply {
+            text = if (contact != null) tr("Edit Contact", "تعديل جهة الاتصال")
+            else tr("New Contact", "جهة اتصال جديدة")
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(16))
+        }
+        sheet.addView(titleTv)
+
+        // Photo preview + Pick/Remove actions
+        val photoBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 0, 0, dp(16))
+        }
+        val previewAv = AvatarView(this).apply {
+            setPhoto(if (pkInitial.isNotEmpty()) getContactPhoto(pkInitial) else null)
+        }
+        photoBox.addView(previewAv, LinearLayout.LayoutParams(dp(82), dp(82)).apply { bottomMargin = dp(10) })
+
+        val photoBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val nameEt = EditText(this).apply {
+            hint = tr("Full name", "الاسم الكامل")
+            setText(contact?.name ?: "")
+            textSize = 15f
+            setTextColor(t.text)
+            setHintTextColor(t.textMuted)
+            background = roundBg(t.surfaceAlt, 16f, t.border, 1f)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            isSingleLine = true
+        }
+        val phoneEt = EditText(this).apply {
+            hint = tr("Phone number", "رقم الهاتف")
+            setText(initialPhone)
+            textSize = 15f
+            setTextColor(t.text)
+            setHintTextColor(t.textMuted)
+            background = roundBg(t.surfaceAlt, 16f, t.border, 1f)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            inputType = InputType.TYPE_CLASS_PHONE
+            textDirection = View.TEXT_DIRECTION_LTR
+            isSingleLine = true
+        }
+
+        val pickPhotoBtn = TextView(this).apply {
+            text = tr("Choose Photo", "اختيار صورة")
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.accent)
+            background = roundBg(t.accentSoft, 14f)
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("light")
+                val targetPk = phoneKey(phoneEt.text.toString().ifBlank { initialPhone })
+                if (targetPk.isEmpty()) {
+                    Toast.makeText(this@MainActivity, tr("Enter phone number first", "اكتب رقم الهاتف أولاً"), Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                photoPickTargetKey = targetPk
+                photoPickCallback = {
+                    previewAv.setPhoto(getContactPhoto(targetPk))
+                    detailContact?.let { dc ->
+                        if (phoneKey(dc.phone) == targetPk) openContactDetail(dc, true)
+                    }
+                }
+                try {
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "image/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                    }
+                    startActivityForResult(intent, PHOTO_PICK_REQ)
+                } catch (_: Throwable) {}
+            }
+        }
+        photoBtns.addView(pickPhotoBtn)
+
+        val removePhotoBtn = TextView(this).apply {
+            text = tr("Remove", "إزالة")
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.red)
+            background = roundBg(t.redSoft, 14f)
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("light")
+                val targetPk = phoneKey(phoneEt.text.toString().ifBlank { initialPhone })
+                if (targetPk.isNotEmpty()) {
+                    removeContactPhoto(targetPk)
+                    previewAv.setPhoto(null)
+                    phoneAdapter.notifyDataSetChanged()
+                    contactsAdapter.notifyDataSetChanged()
+                    detailContact?.let { dc ->
+                        if (phoneKey(dc.phone) == targetPk) openContactDetail(dc, true)
+                    }
+                    Toast.makeText(this@MainActivity, tr("Photo removed", "تمت إزالة الصورة"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val adjustPhotoBtn = TextView(this).apply {
+            text = tr("Adjust", "تظبيط")
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            background = roundBg(t.surfaceAlt, 14f, t.border, 0.8f)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("light")
+                val targetPk = phoneKey(phoneEt.text.toString().ifBlank { initialPhone })
+                val curBmp = if (targetPk.isNotEmpty()) getContactPhoto(targetPk) else null
+                if (curBmp != null) {
+                    photoPickTargetKey = targetPk
+                    photoPickCallback = {
+                        previewAv.setPhoto(getContactPhoto(targetPk))
+                        detailContact?.let { dc ->
+                            if (phoneKey(dc.phone) == targetPk) openContactDetail(dc, true)
+                        }
+                    }
+                    openPhotoCropper(targetPk, curBmp)
+                } else {
+                    Toast.makeText(this@MainActivity, tr("Choose a photo first", "اختر صورة أولاً"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        photoBtns.addView(
+            adjustPhotoBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        )
+
+        photoBtns.addView(
+            removePhotoBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        )
+        photoBox.addView(photoBtns)
+        sheet.addView(photoBox)
+
+        sheet.addView(
+            nameEt,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
+        sheet.addView(
+            phoneEt,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
+        )
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancelBtn = TextView(this).apply {
+            text = tr("Cancel", "إلغاء")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+            gravity = Gravity.CENTER
+            background = roundBg(t.surfaceAlt, 16f, t.border, 0.9f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); closeEditSheet() }
+        }
+        val saveBtn = TextView(this).apply {
+            text = tr("Save", "حفظ")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.fabFg)
+            gravity = Gravity.CENTER
+            background = roundBg(t.fabBg, 16f)
+            setPadding(0, dp(13), 0, dp(13))
+            attachPressScale(this)
+            setOnClickListener {
+                val nm = nameEt.text.toString().trim()
+                val ph = phoneEt.text.toString().trim()
+                if (nm.isEmpty() || ph.isEmpty()) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        tr("Please enter name and phone", "من فضلك أدخل الاسم والرقم"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
+                haptic("medium")
+                ioExec.execute {
+                    val ok = if (contact != null && !contact.id.startsWith("tmp_")) {
+                        updateContactInSystem(contact.id, nm, ph)
+                    } else {
+                        saveContactToSystem(nm, ph)
+                    }
+                    mainHandler.post {
+                        if (ok) {
+                            Toast.makeText(this@MainActivity, tr("Saved", "تم الحفظ"), Toast.LENGTH_SHORT).show()
+                            closeEditSheet()
+                            loadAllDataAsync()
+                            if (detailContact != null) {
+                                openContactDetail(ContactItem(contact?.id ?: "tmp_${phoneKey(ph)}", nm, ph, contact?.starred ?: false), true)
+                            }
+                        } else {
+                            Toast.makeText(this@MainActivity, tr("Could not save contact", "تعذر حفظ جهة الاتصال"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(
+            saveBtn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
+        )
+        sheet.addView(btnRow)
+
+        val scrollWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), statusBarHeight() + dp(18), dp(16), dp(260) + navBarHeight())
+            addView(sheet, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        editScroll.addView(scrollWrap)
+        backdrop.addView(
+            editScroll,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        editOverlay = backdrop
+        rootFrame.addView(
+            backdrop,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        backdrop.animate().alpha(1f).setDuration(180).start()
+        sheet.animate().translationY(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun updateContactInSystem(contactId: String, newName: String, newPhone: String): Boolean {
+        if (!hasPerm(Manifest.permission.WRITE_CONTACTS)) return false
+        return try {
+            val nameCv = ContentValues().apply {
+                put(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, newName)
+            }
+            contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                nameCv,
+                "${ContactsContract.Data.CONTACT_ID}=? AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(contactId, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+            )
+            val phoneCv = ContentValues().apply {
+                put(ContactsContract.CommonDataKinds.Phone.NUMBER, newPhone)
+            }
+            contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                phoneCv,
+                "${ContactsContract.Data.CONTACT_ID}=? AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(contactId, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+            )
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun closeEditSheet(immediate: Boolean = false) {
+        val ov = editOverlay ?: return
+        editOverlay = null
+        if (immediate) {
+            rootFrame.removeView(ov)
+            return
+        }
+        ov.animate().alpha(0f).setDuration(160).withEndAction { rootFrame.removeView(ov) }.start()
+    }
+    // =========================================================================
+    //  STEALTH VAULT PIN SETUP (iOS LIQUID GLASS 4-DIGIT PIN PAD)
+    // =========================================================================
+    private fun openPinSetupSheet(isChanging: Boolean = false, onPinReady: () -> Unit) {
+        closePinOverlay(true)
+        var step = 1 // 1 = enter new PIN, 2 = confirm PIN
+        var firstPin = ""
+        var current = ""
+        val emergencyCodes = setOf("911", "112", "122", "123", "180", "999")
+
+        val overlay = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#F4090D16"), Color.parseColor("#FA101726"))
+            )
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(44f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+        }
+
+        val rootCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), statusBarHeight() + dp(18), dp(24), dp(26) + navBarHeight())
+        }
+
+        // Top close row
+        val topRow = FrameLayout(this)
+        val closeBtn = FrameLayout(this).apply {
+            background = roundBg(Color.argb(46, 255, 255, 255), 22f, Color.argb(55, 255, 255, 255), 1f)
+            addView(
+                VectorIconView(this@MainActivity, "close", Color.WHITE),
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+            )
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); closePinOverlay() }
+        }
+        topRow.addView(closeBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL))
+        rootCol.addView(
+            topRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
+        )
+
+        // Lock badge
+        val lockBadge = FrameLayout(this).apply {
+            background = roundBg(Color.argb(48, 79, 142, 247), 22f, Color.argb(90, 120, 170, 255), 1f)
+            addView(
+                VectorIconView(this@MainActivity, "lock", Color.parseColor("#8AB8FF")),
+                FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+            )
+        }
+        rootCol.addView(lockBadge, LinearLayout.LayoutParams(dp(58), dp(58)).apply { bottomMargin = dp(16) })
+
+        val titleTv = TextView(this).apply {
+            text = if (isChanging) tr("Change Private PIN", "تغيير الرمز السري")
+            else tr("Set Private PIN", "إنشاء رمز سري")
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        rootCol.addView(titleTv)
+
+        val subTv = TextView(this).apply {
+            text = tr(
+                "Type this 4-digit PIN on the dialpad and press Call to open your private space",
+                "اكتب هذا الرمز من 4 أرقام في لوحة الأرقام واضغط اتصال لفتح مساحتك السرية"
+            )
+            textSize = 13f
+            setTextColor(Color.parseColor("#A4B0C8"))
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(24))
+        }
+        rootCol.addView(subTv)
+
+        // 4 frosted PIN dots
+        val dotsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val dots = ArrayList<View>()
+        for (i in 0 until 4) {
+            val d = View(this).apply {
+                background = roundBg(Color.argb(38, 255, 255, 255), 10f, Color.argb(110, 255, 255, 255), 1.3f)
+            }
+            dots.add(d)
+            dotsRow.addView(
+                d,
+                LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+                    marginStart = dp(10)
+                    marginEnd = dp(10)
+                }
+            )
+        }
+        rootCol.addView(dotsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(12)
+        })
+
+        val errTv = TextView(this).apply {
+            text = ""
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FF7A85"))
+            gravity = Gravity.CENTER
+            minHeight = dp(20)
+        }
+        rootCol.addView(errTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(20)
+        })
+
+        fun updateDots() {
+            for (i in 0 until 4) {
+                val filled = i < current.length
+                dots[i].background = if (filled) {
+                    roundBg(Color.WHITE, 10f)
+                } else {
+                    roundBg(Color.argb(38, 255, 255, 255), 10f, Color.argb(110, 255, 255, 255), 1.3f)
+                }
+            }
+        }
+
+        fun shakeDots(msg: String) {
+            haptic("heavy")
+            errTv.text = msg
+            dotsRow.animate().translationX(dpF(14f)).setDuration(55).withEndAction {
+                dotsRow.animate().translationX(dpF(-14f)).setDuration(55).withEndAction {
+                    dotsRow.animate().translationX(dpF(8f)).setDuration(50).withEndAction {
+                        dotsRow.animate().translationX(0f).setDuration(50).start()
+                    }.start()
+                }.start()
+            }.start()
+        }
+
+        fun onDigit(d: String) {
+            if (current.length >= 4) return
+            haptic("light")
+            errTv.text = ""
+            current += d
+            updateDots()
+            if (current.length == 4) {
+                mainHandler.postDelayed({
+                    if (step == 1) {
+                        if (emergencyCodes.contains(current) || current == "0000") {
+                            current = ""
+                            updateDots()
+                            shakeDots(tr("Choose a stronger 4-digit PIN", "اختر رمزاً أقوى من 4 أرقام"))
+                            return@postDelayed
+                        }
+                        firstPin = current
+                        current = ""
+                        step = 2
+                        updateDots()
+                        titleTv.text = tr("Confirm PIN", "تأكيد الرمز السري")
+                        subTv.text = tr("Re-enter the same 4 digits to confirm", "أعد إدخال نفس الـ 4 أرقام للتأكيد")
+                    } else {
+                        if (current == firstPin) {
+                            haptic("medium")
+                            vaultPin = current
+                            saveVaultPrefs()
+                            closePinOverlay()
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (isChanging) tr("PIN updated", "تم تحديث الرمز السري")
+                                else tr("Private PIN saved", "تم حفظ الرمز السري"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onPinReady()
+                        } else {
+                            current = ""
+                            updateDots()
+                            shakeDots(tr("PINs didn't match, try again", "الرمز غير متطابق، حاول مجدداً"))
+                        }
+                    }
+                }, 130L)
+            }
+        }
+
+        // Circular iOS Liquid Glass keypad
+        val pad = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val rows = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf("", "0", "DEL")
+        )
+        rows.forEach { rowDigits ->
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            rowDigits.forEach { label ->
+                val cell = FrameLayout(this)
+                if (label.isEmpty()) {
+                    r.addView(cell, LinearLayout.LayoutParams(dp(74), dp(74)).apply {
+                        setMargins(dp(11), dp(7), dp(11), dp(7))
+                    })
+                } else if (label == "DEL") {
+                    cell.background = roundBg(Color.argb(26, 255, 255, 255), 37f, Color.argb(46, 255, 255, 255), 1f)
+                    cell.addView(
+                        VectorIconView(this@MainActivity, "backspace", Color.WHITE),
+                        FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+                    )
+                    attachPressScale(cell, 0.90f)
+                    cell.setOnClickListener {
+                        if (current.isNotEmpty()) {
+                            haptic("light")
+                            current = current.dropLast(1)
+                            updateDots()
+                        }
+                    }
+                    r.addView(cell, LinearLayout.LayoutParams(dp(74), dp(74)).apply {
+                        setMargins(dp(11), dp(7), dp(11), dp(7))
+                    })
+                } else {
+                    cell.background = roundBg(Color.argb(38, 255, 255, 255), 37f, Color.argb(62, 255, 255, 255), 1f)
+                    cell.addView(TextView(this@MainActivity).apply {
+                        text = label
+                        textSize = 27f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    attachPressScale(cell, 0.90f)
+                    cell.setOnClickListener { onDigit(label) }
+                    r.addView(cell, LinearLayout.LayoutParams(dp(74), dp(74)).apply {
+                        setMargins(dp(11), dp(7), dp(11), dp(7))
+                    })
+                }
+            }
+            pad.addView(r)
+        }
+        rootCol.addView(pad)
+
+        overlay.addView(
+            rootCol,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        pinOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.animate().alpha(1f).setDuration(200).start()
+    }
+
+    private fun closePinOverlay(immediate: Boolean = false) {
+        val ov = pinOverlay ?: return
+        pinOverlay = null
+        if (immediate) {
+            rootFrame.removeView(ov)
+            return
+        }
+        ov.animate().alpha(0f).setDuration(160).withEndAction { rootFrame.removeView(ov) }.start()
+    }
+
+    // =========================================================================
+    //  STEALTH PRIVATE VAULT (HIDDEN CONTACTS & PRIVATE CALL LOGS)
+    // =========================================================================
+    private fun openStealthVault() {
+        closeVault(true)
+        var vaultTab = "contacts" // contacts, logs
+
+        val vCardBg = Color.argb(34, 255, 255, 255)
+        val vBorder = Color.argb(56, 255, 255, 255)
+        val vSubColor = Color.parseColor("#9BA8C2")
+        val vAccent = Color.parseColor("#6BA3FF")
+
+        val overlay = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#FA080C15"), Color.parseColor("#FA111828"))
+            )
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(32f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+            scaleX = 0.97f
+            scaleY = 0.97f
+        }
+
+        val mainCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // Top Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), statusBarHeight() + dp(14), dp(18), dp(12))
+        }
+        val lockIcon = FrameLayout(this).apply {
+            background = roundBg(Color.argb(46, 107, 163, 255), 14f, Color.argb(72, 107, 163, 255), 1f)
+            addView(
+                VectorIconView(this@MainActivity, "lock", vAccent),
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+            )
+        }
+        topBar.addView(lockIcon, LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(11) })
+
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = tr("Private Space", "المساحة السرية")
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        titleCol.addView(TextView(this).apply {
+            text = tr("Auto-locks when you leave", "تُقفل تلقائياً عند الخروج")
+            textSize = 11.5f
+            setTextColor(vSubColor)
+        })
+        topBar.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val pinBtn = TextView(this).apply {
+            text = tr("Change PIN", "تغيير PIN")
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(vAccent)
+            background = roundBg(Color.argb(36, 107, 163, 255), 14f, Color.argb(66, 107, 163, 255), 1f)
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("light")
+                openPinSetupSheet(isChanging = true) {}
+            }
+        }
+        topBar.addView(
+            pinBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+        )
+
+        val closeBtn = FrameLayout(this).apply {
+            background = roundBg(vCardBg, 20f, vBorder, 1f)
+            addView(
+                VectorIconView(this@MainActivity, "close", Color.WHITE),
+                FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER)
+            )
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); closeVault() }
+        }
+        topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
+        mainCol.addView(topBar)
+
+        // Inner Tabs (Hidden Contacts / Private Logs)
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundBg(Color.argb(28, 255, 255, 255), 18f, vBorder, 0.8f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val contentHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(34) + navBarHeight())
+        }
+        val tabContactsBtn = TextView(this)
+        val tabLogsBtn = TextView(this)
+
+        fun renderVaultContent() {
+            val isC = vaultTab == "contacts"
+            tabContactsBtn.apply {
+                text = tr("Hidden Contacts", "الأسماء المخفية")
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(if (isC) Color.parseColor("#0C111E") else Color.WHITE)
+                background = if (isC) roundBg(Color.WHITE, 14f) else null
+                setPadding(0, dp(9), 0, dp(9))
+            }
+            tabLogsBtn.apply {
+                text = tr("Private Logs", "السجل المخفي")
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(if (!isC) Color.parseColor("#0C111E") else Color.WHITE)
+                background = if (!isC) roundBg(Color.WHITE, 14f) else null
+                setPadding(0, dp(9), 0, dp(9))
+            }
+
+            contentHost.removeAllViews()
+            if (isC) {
+                val hiddenContacts = ArrayList<ContactItem>()
+                val seen = HashSet<String>()
+                for (c in allContacts) {
+                    val pk = phoneKey(c.phone)
+                    if (hiddenKeys.contains(pk) && seen.add(pk)) hiddenContacts.add(c)
+                }
+                for (pk in hiddenKeys) {
+                    if (seen.add(pk)) {
+                        val fromLog = allCalls.firstOrNull { phoneKey(it.phone) == pk }
+                        val ph = fromLog?.phone ?: pk
+                        val nm = fromLog?.name?.ifBlank { ph } ?: ph
+                        hiddenContacts.add(ContactItem("tmp_$pk", nm, ph, false))
+                    }
+                }
+
+                if (hiddenContacts.isEmpty()) {
+                    contentHost.addView(TextView(this).apply {
+                        text = tr(
+                            "No hidden contacts yet.\nOpen any contact → More → Hide Contact.",
+                            "لا توجد جهات اتصال مخفية بعد.\nافتح أي جهة اتصال ثم المزيد ثم إخفاء جهة الاتصال."
+                        )
+                        textSize = 13.5f
+                        setTextColor(vSubColor)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(16), dp(48), dp(16), dp(48))
+                    })
+                } else {
+                    hiddenContacts.forEach { hc ->
+                        val pk = phoneKey(hc.phone)
+                        val card = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            background = roundBg(vCardBg, 20f, vBorder, 0.9f)
+                            setPadding(dp(14), dp(12), dp(12), dp(12))
+                            attachPressScale(this, 0.98f)
+                            setOnClickListener {
+                                haptic("light")
+                                openContactDetail(hc, false)
+                            }
+                        }
+                        val av = AvatarView(this).apply { setPhoto(getContactPhoto(hc.phone)) }
+                        card.addView(av, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+
+                        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                        col.addView(TextView(this).apply {
+                            text = hc.name.ifBlank { hc.phone }
+                            textSize = 15f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.WHITE)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        col.addView(TextView(this).apply {
+                            text = hc.phone
+                            textSize = 12f
+                            setTextColor(vSubColor)
+                            textDirection = View.TEXT_DIRECTION_LTR
+                            maxLines = 1
+                        })
+                        card.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                        fun miniAct(ic: String, bg: Int, fg: Int, onClick: () -> Unit): FrameLayout {
+                            return FrameLayout(this).apply {
+                                background = roundBg(bg, 14f)
+                                addView(
+                                    VectorIconView(this@MainActivity, ic, fg),
+                                    FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER)
+                                )
+                                attachPressScale(this)
+                                setOnClickListener { haptic("light"); onClick() }
+                            }
+                        }
+                        card.addView(
+                            miniAct("phone", Color.argb(46, 52, 208, 128), Color.parseColor("#54E69D")) {
+                                placeCall(hc.phone)
+                            },
+                            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+                        )
+                        card.addView(
+                            miniAct("whatsapp", Color.argb(42, 37, 211, 102), Color.parseColor("#4BE388")) {
+                                openWhatsApp(hc.phone)
+                            },
+                            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+                        )
+                        card.addView(
+                            miniAct("eye", Color.argb(42, 107, 163, 255), vAccent) {
+                                hiddenKeys.remove(pk)
+                                saveVaultPrefs()
+                                rebuildPhoneRows()
+                                rebuildContactRows()
+                                renderStatsUI()
+                                Toast.makeText(this, tr("Contact unhidden", "تم إظهار جهة الاتصال"), Toast.LENGTH_SHORT).show()
+                                renderVaultContent()
+                            },
+                            LinearLayout.LayoutParams(dp(36), dp(36))
+                        )
+
+                        contentHost.addView(
+                            card,
+                            LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = dp(10) }
+                        )
+                    }
+                }
+            } else {
+                val pLogs = allCalls.filter { isHiddenPhone(it.phone) }.take(80)
+                if (pLogs.isEmpty()) {
+                    contentHost.addView(TextView(this).apply {
+                        text = tr("No private call logs", "لا يوجد سجل مكالمات مخفي")
+                        textSize = 13.5f
+                        setTextColor(vSubColor)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(16), dp(48), dp(16), dp(48))
+                    })
+                } else {
+                    pLogs.forEach { call ->
+                        val card = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            background = roundBg(vCardBg, 18f, vBorder, 0.8f)
+                            setPadding(dp(13), dp(11), dp(12), dp(11))
+                            setOnClickListener {
+                                haptic("light")
+                                openContactDetail(call.name.ifBlank { call.phone }, call.phone)
+                            }
+                        }
+                        card.addView(
+                            CallDirBadge(this).apply { setCallType(call.type) },
+                            LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(11) }
+                        )
+                        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                        col.addView(TextView(this).apply {
+                            text = call.name.ifBlank { call.phone }
+                            textSize = 14.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.WHITE)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        val subTxt = if (call.duration >= 1) "${fmtFullDateTime(call.date)} • ${fmtDur(call.duration)}"
+                        else fmtFullDateTime(call.date)
+                        col.addView(TextView(this).apply {
+                            text = subTxt
+                            textSize = 11.5f
+                            setTextColor(vSubColor)
+                            maxLines = 1
+                        })
+                        card.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                        if (call.recUri != null) {
+                            val uriStr = call.recUri!!
+                            val playBtn = FrameLayout(this).apply {
+                                background = roundBg(Color.argb(52, 107, 163, 255), 18f)
+                                addView(
+                                    VectorIconView(
+                                        this@MainActivity,
+                                        if (playingRecUri == uriStr && mediaPlayer?.isPlaying == true) "pause" else "play",
+                                        Color.WHITE
+                                    ),
+                                    FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+                                )
+                                attachPressScale(this)
+                                setOnClickListener {
+                                    haptic("light")
+                                    togglePlayRec(uriStr, call.name.ifBlank { call.phone })
+                                    renderVaultContent()
+                                }
+                            }
+                            card.addView(playBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+                        }
+                        contentHost.addView(
+                            card,
+                            LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = dp(8) }
+                        )
+                    }
+                }
+            }
+        }
+
+        tabContactsBtn.setOnClickListener { haptic("light"); vaultTab = "contacts"; renderVaultContent() }
+        tabLogsBtn.setOnClickListener { haptic("light"); vaultTab = "logs"; renderVaultContent() }
+        tabBar.addView(tabContactsBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tabBar.addView(tabLogsBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mainCol.addView(
+            tabBar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(16), dp(4), dp(16), dp(10)) }
+        )
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(contentHost)
+        }
+        mainCol.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        renderVaultContent()
+
+        overlay.addView(
+            mainCol,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        vaultOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun closeVault(immediate: Boolean = false) {
+        val ov = vaultOverlay ?: return
+        vaultOverlay = null
+        if (immediate) {
+            rootFrame.removeView(ov)
+            return
+        }
+        ov.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(160)
+            .withEndAction { rootFrame.removeView(ov) }.start()
+    }
+
+    // =========================================================================
+    //  ADVANCED STATS ENGINE (EXCLUDES HIDDEN CONTACTS + CONNECTED VS ATTEMPTS)
+    // =========================================================================
+    private class TopAgg(val pk: String, var name: String, var phone: String, var calls: Int, var sec: Int)
+
+    private fun renderStatsUI() {
+        if (!::statsContent.isInitialized) return
+        statsContent.removeAllViews()
+        val t = th()
+
+        // Privacy guarantee: hidden contacts never appear in Stats
+        val visibleCalls = allCalls.filter { !isHiddenPhone(it.phone) }
+        val cutoff = when (statsPeriod) {
+            "1" -> Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            "7" -> System.currentTimeMillis() - 7L * 86_400_000L
+            "30" -> System.currentTimeMillis() - 30L * 86_400_000L
+            else -> 0L
+        }
+        val periodCalls = if (cutoff > 0L) visibleCalls.filter { it.date >= cutoff } else visibleCalls
+        val connected = periodCalls.filter { it.duration >= 1 }
+        val outConnected = connected.filter { it.type == "outgoing" }
+        val inConnected = connected.filter { it.type == "incoming" }
+        val outAttempts = periodCalls.count { it.type == "outgoing" && it.duration == 0 }
+        val missedCount = periodCalls.count { it.type == "missed" || it.type == "rejected" }
+        val recCount = periodCalls.count { it.recUri != null }
+
+        statsSubTv?.text = if (isAr()) {
+            "${connected.size} مكالمة مكتملة • $recCount مسجّلة"
+        } else {
+            "${connected.size} connected • $recCount recorded"
+        }
+
+        if (periodCalls.isEmpty()) {
+            statsContent.addView(TextView(this).apply {
+                text = tr("No call data for this period", "لا توجد بيانات مكالمات في هذه الفترة")
+                textSize = 14f
+                setTextColor(t.textMuted)
+                gravity = Gravity.CENTER
+                setPadding(dp(20), dp(64), dp(20), dp(64))
+            })
+            return
+        }
+
+        val totalTalkSec = connected.sumOf { it.duration }
+        val outTalkSec = outConnected.sumOf { it.duration }
+        val inTalkSec = inConnected.sumOf { it.duration }
+        val cal = Calendar.getInstance()
+        val dayCounts = HashMap<String, Int>()
+        val dayTs = HashMap<String, Long>()
+        val hourBuckets = IntArray(24)
+        for (c in connected) {
+            cal.timeInMillis = c.date
+            val dk = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
+            dayCounts[dk] = (dayCounts[dk] ?: 0) + 1
+            dayTs[dk] = c.date
+            val hr = cal.get(Calendar.HOUR_OF_DAY)
+            if (hr in 0..23) hourBuckets[hr]++
+        }
+        val activeDays = max(1, dayCounts.size)
+        val dailyAvgSec = totalTalkSec / activeDays
+        val avgCallSec = if (connected.isNotEmpty()) totalTalkSec / connected.size else 0
+        val answerRate = if (periodCalls.isNotEmpty()) ((connected.size * 100f) / periodCalls.size).roundToInt() else 0
+        val longestCall = connected.maxByOrNull { it.duration }
+        val busiestEntry = dayCounts.maxByOrNull { it.value }
+        val uniquePeople = connected.map { phoneKey(it.phone) }.toSet().size
+
+        // ---- CARD 1: HERO TALK TIME (100% CENTERED & SYMMETRIC) ----
+        val heroCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = glassCardBg(24f)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+        heroCard.addView(
+            TextView(this).apply {
+                text = tr("Total Talk Time", "إجمالي وقت المكالمات")
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.textSub)
+                gravity = Gravity.CENTER
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        heroCard.addView(
+            TextView(this).apply {
+                text = fmtDur(totalTalkSec)
+                textSize = 32f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.accent)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(8))
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+
+        val equiv = fmtTalkEquiv(totalTalkSec)
+        if (equiv.isNotEmpty()) {
+            heroCard.addView(
+                TextView(this).apply {
+                    text = equiv
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.accent)
+                    gravity = Gravity.CENTER
+                    background = roundBg(t.accentSoft, 12f)
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(14) }
+            )
+        }
+
+        val subMetrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun smallStat(valStr: String, lblStr: String): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = roundBg(t.surfaceAlt, 14f, t.border, 0.6f)
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = valStr
+                        textSize = 14f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(t.text)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = lblStr
+                        textSize = 11f
+                        setTextColor(t.textSub)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        setPadding(0, dp(3), 0, 0)
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+        }
+        subMetrics.addView(smallStat(fmtDur(avgCallSec), tr("Avg Call", "متوسط المكالمة")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        subMetrics.addView(smallStat(fmtDur(dailyAvgSec), tr("Daily Avg", "المتوسط اليومي")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        subMetrics.addView(smallStat(dayCounts.size.toString(), tr("Active Days", "أيام النشاط")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        heroCard.addView(subMetrics, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Outgoing vs Incoming Talk Time split bar (zero colliding labels!)
+        if (totalTalkSec > 0) {
+            val outW = max(0.08f, outTalkSec.toFloat() / totalTalkSec.toFloat())
+            val inW = max(0.08f, inTalkSec.toFloat() / totalTalkSec.toFloat())
+            val splitBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            splitBar.addView(View(this).apply { background = roundBg(t.green, 5f) }, LinearLayout.LayoutParams(0, dp(7), outW))
+            splitBar.addView(View(this), LinearLayout.LayoutParams(dp(4), dp(7)))
+            splitBar.addView(View(this).apply { background = roundBg(t.accent, 5f) }, LinearLayout.LayoutParams(0, dp(7), inW))
+            heroCard.addView(
+                splitBar,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(14); bottomMargin = dp(7) }
+            )
+            val splitLbls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            splitLbls.addView(
+                TextView(this).apply {
+                    text = if (isAr()) "صادرة: ${fmtDur(outTalkSec)}" else "Outgoing: ${fmtDur(outTalkSec)}"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.green)
+                    gravity = Gravity.START
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            splitLbls.addView(
+                TextView(this).apply {
+                    text = if (isAr()) "واردة: ${fmtDur(inTalkSec)}" else "Incoming: ${fmtDur(inTalkSec)}"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.accent)
+                    gravity = Gravity.END
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            heroCard.addView(splitLbls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        statsContent.addView(
+            heroCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        )
+
+        // ---- CARD 2: 2x2 CLEAN CENTERED KPI GRID (WITH ANSWER RATE %) ----
+        fun kpiCard(valStr: String, valColor: Int, titleStr: String, subStr: String): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = glassCardBg(22f)
+                setPadding(dp(14), dp(15), dp(14), dp(15))
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = valStr
+                        textSize = 24f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(valColor)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = titleStr
+                        textSize = 13f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(t.text)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        setPadding(0, dp(4), 0, dp(3))
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = subStr
+                        textSize = 11f
+                        setTextColor(t.textSub)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+        }
+
+        val gridRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        gridRow1.addView(
+            kpiCard(
+                "$answerRate%",
+                t.green,
+                tr("Answer Rate", "نسبة الرد"),
+                if (isAr()) "${connected.size} من ${periodCalls.size} محاولة" else "${connected.size} of ${periodCalls.size} tries"
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        gridRow1.addView(
+            kpiCard(
+                connected.size.toString(),
+                t.text,
+                tr("Connected Calls", "مكالمات اترد عليها"),
+                if (isAr()) "$outAttempts بدون رد • $missedCount فائتة" else "$outAttempts no-ans • $missedCount missed"
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
+        )
+        statsContent.addView(
+            gridRow1,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
+
+        val busiestDateStr = busiestEntry?.let {
+            val ts = dayTs[it.key] ?: 0L
+            SimpleDateFormat("d MMM", if (isAr()) Locale("ar") else Locale.US).format(Date(ts))
+        } ?: "-"
+        val gridRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        gridRow2.addView(
+            kpiCard(
+                if (longestCall != null) fmtDur(longestCall.duration) else "0s",
+                t.accent,
+                tr("Longest Call", "أطول مكالمة"),
+                longestCall?.name?.ifBlank { longestCall.phone } ?: "-"
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        gridRow2.addView(
+            kpiCard(
+                "${busiestEntry?.value ?: 0}",
+                t.green,
+                tr("Busiest Day", "أكتر يوم مزدحم"),
+                if (isAr()) "$busiestDateStr • $uniquePeople شخص" else "$busiestDateStr • $uniquePeople people"
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
+        )
+        statsContent.addView(
+            gridRow2,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        )
+
+        // ---- CARD 3: TOP 5 PEOPLE (CONSISTENT ALIGNMENT + PROGRESS BARS) ----
+        val topCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardBg(24f)
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+        }
+        val topHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topHead.addView(
+            TextView(this).apply {
+                text = tr("Top 5 People", "أكتر 5 أشخاص بتكلمهم")
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.text)
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val modeBtn = TextView(this).apply {
+            text = if (topMode == "time") tr("By Time ⇄", "بالوقت ⇄") else tr("By Calls ⇄", "بالمكالمات ⇄")
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.accent)
+            background = roundBg(t.accentSoft, 12f)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            attachPressScale(this)
+            setOnClickListener {
+                haptic("light")
+                topMode = if (topMode == "time") "calls" else "time"
+                renderStatsUI()
+            }
+        }
+        topHead.addView(modeBtn)
+        topCard.addView(topHead, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(10)
+        })
+
+        val aggMap = HashMap<String, TopAgg>()
+        for (c in connected) {
+            val pk = phoneKey(c.phone)
+            val a = aggMap.getOrPut(pk) { TopAgg(pk, c.name.ifBlank { c.phone }, c.phone, 0, 0) }
+            if (a.name == a.phone && c.name.isNotBlank()) a.name = c.name
+            a.calls++
+            a.sec += c.duration
+        }
+        val ranked = aggMap.values.sortedByDescending { if (topMode == "time") it.sec else it.calls }.take(5)
+        val topMax = max(1, ranked.firstOrNull()?.let { if (topMode == "time") it.sec else it.calls } ?: 1)
+        ranked.forEachIndexed { idx, p ->
+            val itemWrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(9), 0, dp(9))
+                attachPressScale(this, 0.98f)
+                setOnClickListener {
+                    haptic("light")
+                    openContactDetail(p.name, p.phone)
+                }
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val av = AvatarView(this).apply { setPhoto(getContactPhoto(p.phone)) }
+            row.addView(av, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(
+                TextView(this).apply {
+                    text = "${idx + 1}. ${p.name}"
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.text)
+                    gravity = Gravity.START
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            info.addView(
+                TextView(this).apply {
+                    text = if (isAr()) "${p.calls} مكالمة مكتملة" else "${p.calls} connected calls"
+                    textSize = 11.5f
+                    setTextColor(t.textSub)
+                    gravity = Gravity.START
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
+
+            row.addView(
+                TextView(this).apply {
+                    text = if (topMode == "time") fmtDur(p.sec) else "${p.calls}"
+                    textSize = 13.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.accent)
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            itemWrap.addView(row)
+
+            // Visual relative bar under each person
+            val ratio = ((if (topMode == "time") p.sec else p.calls).toFloat() / topMax.toFloat()).coerceIn(0.06f, 1f)
+            val barTrack = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = roundBg(t.surfaceAlt, 4f)
+            }
+            barTrack.addView(View(this).apply { background = roundBg(if (idx == 0) t.accent else t.green, 4f) }, LinearLayout.LayoutParams(0, dp(4), ratio))
+            if (ratio < 1f) barTrack.addView(View(this), LinearLayout.LayoutParams(0, dp(4), 1f - ratio))
+            itemWrap.addView(
+                barTrack,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)).apply {
+                    marginStart = dp(52)
+                    topMargin = dp(6)
+                }
+            )
+
+            topCard.addView(itemWrap)
+            if (idx < ranked.lastIndex && showDividers) {
+                topCard.addView(View(this).apply { setBackgroundColor(t.divider) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                    marginStart = dp(52)
+                })
+            }
+        }
+        statsContent.addView(
+            topCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        )
+
+        // ---- CARD 4: 24-HOUR PEAK ACTIVITY (PERFECT EDGE-ALIGNED AXIS) ----
+        val peakHour = hourBuckets.indices.maxByOrNull { hourBuckets[it] } ?: -1
+        val peakVal = if (peakHour >= 0) hourBuckets[peakHour] else 0
+        fun fmtHourLabel(h: Int): String {
+            val h12 = when {
+                h == 0 -> 12
+                h > 12 -> h - 12
+                else -> h
+            }
+            return if (isAr()) {
+                if (h < 12) "$h12 ص" else "$h12 م"
+            } else {
+                if (h < 12) "$h12 AM" else "$h12 PM"
+            }
+        }
+
+        val peakCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardBg(24f)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+        val peakHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        peakHead.addView(
+            TextView(this).apply {
+                text = tr("Peak Calling Hours", "أوقات نشاطك")
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.text)
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        if (peakVal > 0) {
+            peakHead.addView(TextView(this).apply {
+                text = if (isAr()) "الذروة: ${fmtHourLabel(peakHour)} ($peakVal)"
+                else "Peak: ${fmtHourLabel(peakHour)} ($peakVal)"
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.accent)
+                background = roundBg(t.accentSoft, 10f)
+                setPadding(dp(9), dp(4), dp(9), dp(4))
+            })
+        }
+        peakCard.addView(peakHead, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(14)
+        })
+
+        val barChart = MiniBarChartView(this).apply {
+            values = hourBuckets
+            hotIndex = if (peakVal > 0) peakHour else -1
+        }
+        peakCard.addView(barChart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)))
+
+        val axisRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(0, dp(6), 0, 0)
+        }
+        val axisHours = listOf(0, 6, 12, 18, 23)
+        axisHours.forEachIndexed { idx, hr ->
+            axisRow.addView(
+                TextView(this).apply {
+                    text = fmtHourLabel(hr)
+                    textSize = 10.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.textMuted)
+                    gravity = when (idx) {
+                        0 -> Gravity.LEFT
+                        axisHours.lastIndex -> Gravity.RIGHT
+                        else -> Gravity.CENTER
+                    }
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+        peakCard.addView(axisRow)
+        statsContent.addView(peakCard)
+    }
+
+    // =========================================================================
+    //  SETTINGS SCREEN (QUIET-LUXURY, ZERO VAULT TRACE, UNBLOCK-ONLY LIST)
+    // =========================================================================
+    private fun openSettings() {
+        closeSettings(true)
+        val t = th()
+
+        val overlay = FrameLayout(this).apply {
+            background = appBgDrawable()
+            isClickable = true
+            isFocusable = true
+            elevation = dpF(28f)
+            layoutDirection = if (isAr()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            alpha = 0f
+            translationY = dpF(24f)
+        }
+
+        val rootCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // Frosted Top Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassHeaderBg()
+            setPadding(dp(16), statusBarHeight() + dp(12), dp(16), dp(14))
+        }
+        val backBtn = FrameLayout(this).apply {
+            background = roundBg(t.surfaceAlt, 20f, t.border, 0.9f)
+            addView(
+                VectorIconView(this@MainActivity, "back", t.text),
+                FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
+            )
+            attachPressScale(this)
+            setOnClickListener { haptic("light"); closeSettings() }
+        }
+        topBar.addView(backBtn, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+        topBar.addView(TextView(this).apply {
+            text = tr("Settings", "الإعدادات")
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+        })
+        rootCol.addView(topBar)
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(36) + navBarHeight())
+        }
+
+        fun sectionTitle(txt: String) {
+            body.addView(TextView(this).apply {
+                text = txt
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.textSub)
+                setPadding(dp(6), dp(10), dp(6), dp(8))
+            })
+        }
+
+        fun makeCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardBg(24f)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        fun addDivider(card: LinearLayout) {
+            card.addView(View(this).apply { setBackgroundColor(t.divider) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        }
+
+        fun toggleRow(
+            title: String,
+            subtitle: String,
+            checked: Boolean,
+            onToggle: (Boolean) -> Unit
+        ): LinearLayout {
+            var state = checked
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(12), 0, dp(12))
+            }
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(TextView(this).apply {
+                text = title
+                textSize = 14.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.text)
+            })
+            if (subtitle.isNotEmpty()) {
+                col.addView(TextView(this).apply {
+                    text = subtitle
+                    textSize = 11.5f
+                    setTextColor(t.textSub)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+
+            val track = FrameLayout(this).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            val knob = View(this).apply { background = roundBg(Color.WHITE, 12f) }
+            track.addView(knob, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER_VERTICAL).apply {
+                marginStart = dp(3)
+            })
+            fun syncVisual(anim: Boolean) {
+                track.background = roundBg(if (state) t.accent else t.chipBg, 15f, if (state) 0 else t.border, 1f)
+                val targetX = if (state) dpF(20f) else 0f
+                if (anim) knob.animate().translationX(targetX).setDuration(160).start()
+                else knob.translationX = targetX
+            }
+            syncVisual(false)
+            row.addView(track, LinearLayout.LayoutParams(dp(48), dp(28)))
+
+            row.setOnClickListener {
+                haptic("light")
+                state = !state
+                syncVisual(true)
+                onToggle(state)
+            }
+            return row
+        }
+
+        fun choiceRow(
+            title: String,
+            options: List<Pair<String, String>>,
+            selected: String,
+            onSelect: (String) -> Unit
+        ): LinearLayout {
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(11), 0, dp(11))
+            }
+            wrap.addView(TextView(this).apply {
+                text = title
+                textSize = 14.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(t.text)
+                setPadding(0, 0, 0, dp(8))
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            options.forEachIndexed { idx, (key, lbl) ->
+                val active = key == selected
+                val btn = TextView(this).apply {
+                    text = lbl
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(if (active) t.chipActiveText else t.text)
+                    background = if (active) roundBg(t.chipActiveBg, 13f) else roundBg(t.surfaceAlt, 13f, t.border, 0.8f)
+                    setPadding(dp(8), dp(9), dp(8), dp(9))
+                    attachPressScale(this)
+                    setOnClickListener {
+                        if (key != selected) {
+                            haptic("light")
+                            onSelect(key)
+                        }
+                    }
+                }
+                row.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(8)
+                })
+            }
+            wrap.addView(row)
+            return wrap
+        }
+
+        // ---- SECTION 1: APPEARANCE & LANGUAGE ----
+        sectionTitle(tr("APPEARANCE & LANGUAGE", "المظهر واللغة"))
+        val appCard = makeCard()
+        appCard.addView(
+            choiceRow(
+                tr("Language", "اللغة"),
+                listOf("auto" to tr("Auto", "تلقائي"), "ar" to "العربية", "en" to "English"),
+                langMode
+            ) {
+                langMode = it
+                prefs.edit().putString("lang", langMode).apply()
+                closeSettings(true)
+                recreateUI()
+                openSettings()
+            }
+        )
+        addDivider(appCard)
+        appCard.addView(
+            toggleRow(
+                tr("Dark Mode", "الوضع الداكن"),
+                tr("Calm obsidian liquid glass palette", "مظهر زجاجي داكن ومريح للعين"),
+                isDark
+            ) {
+                isDark = it
+                prefs.edit().putBoolean("dark", isDark).apply()
+                setupEdgeToEdge()
+                closeSettings(true)
+                recreateUI()
+                openSettings()
+            }
+        )
+        addDivider(appCard)
+        appCard.addView(
+            choiceRow(
+                tr("Avatar Style", "شكل الصور المصغرة"),
+                listOf("squircle" to tr("Squircle", "مربع ناعم"), "circle" to tr("Circle", "دائري")),
+                if (avatarSquircle) "squircle" else "circle"
+            ) {
+                avatarSquircle = (it == "squircle")
+                prefs.edit().putBoolean("squircle", avatarSquircle).apply()
+                phoneAdapter.notifyDataSetChanged()
+                contactsAdapter.notifyDataSetChanged()
+                openSettings()
+            }
+        )
+        addDivider(appCard)
+        appCard.addView(
+            toggleRow(
+                tr("Show Row Dividers", "إظهار الخطوط الفاصلة"),
+                tr("Subtle hairlines between contacts and calls", "إظهار أو إخفاء الخطوط بين جهات الاتصال والمكالمات"),
+                showDividers
+            ) {
+                showDividers = it
+                prefs.edit().putBoolean("show_dividers", showDividers).apply()
+                phoneAdapter.notifyDataSetChanged()
+                contactsAdapter.notifyDataSetChanged()
+            }
+        )
+        addDivider(appCard)
+        appCard.addView(
+            toggleRow(
+                tr("Compact Rows", "صفوف مضغوطة"),
+                tr("Fit more contacts and calls on screen", "عرض عدد أكبر من الأسماء والمكالمات في الشاشة"),
+                compactMode
+            ) {
+                compactMode = it
+                prefs.edit().putBoolean("compact_mode", compactMode).apply()
+                phoneAdapter.notifyDataSetChanged()
+                contactsAdapter.notifyDataSetChanged()
+            }
+        )
+        body.addView(appCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        })
+
+        // ---- SECTION 2: CALLING & BEHAVIOR ----
+        sectionTitle(tr("CALLING & BEHAVIOR", "المكالمات والسلوك"))
+        val callCard = makeCard()
+        callCard.addView(
+            choiceRow(
+                tr("Tap Contact / Call Row", "عند الضغط على جهة اتصال"),
+                listOf("detail" to tr("Open Details", "فتح التفاصيل"), "call" to tr("Call Directly", "اتصال مباشر")),
+                tapAction
+            ) {
+                tapAction = it
+                prefs.edit().putString("tap_action", tapAction).apply()
+                openSettings()
+            }
+        )
+        addDivider(callCard)
+        callCard.addView(
+            toggleRow(
+                tr("Confirm Before Calling", "تأكيد قبل الاتصال"),
+                tr("Ask confirmation before placing a call", "إظهار نافذة تأكيد أنيقة قبل بدء المكالمة"),
+                confirmDirectCall
+            ) {
+                confirmDirectCall = it
+                prefs.edit().putBoolean("confirm_call", confirmDirectCall).apply()
+            }
+        )
+        addDivider(callCard)
+        callCard.addView(
+            toggleRow(
+                tr("Group Repeated Calls", "تجميع المكالمات المتكررة"),
+                tr("Combine consecutive calls from the same number", "دمج المكالمات المتكررة لنفس الشخص في نفس اليوم"),
+                groupCalls
+            ) {
+                groupCalls = it
+                prefs.edit().putBoolean("group_calls", groupCalls).apply()
+                rebuildPhoneRows()
+            }
+        )
+        addDivider(callCard)
+        callCard.addView(
+            toggleRow(
+                tr("Show SIM Badge", "إظهار شارة الشريحة SIM"),
+                tr("Display SIM 1 / SIM 2 next to calls", "عرض رقم الشريحة بجانب كل مكالمة"),
+                showSimBadge
+            ) {
+                showSimBadge = it
+                prefs.edit().putBoolean("show_sim", showSimBadge).apply()
+                phoneAdapter.notifyDataSetChanged()
+            }
+        )
+        addDivider(callCard)
+        callCard.addView(
+            toggleRow(
+                tr("Haptic Feedback", "اهتزاز اللمس"),
+                tr("Crisp tactile feel on keypad and actions", "استجابة لمسية ناعمة على الأزرار"),
+                hapticsEnabled
+            ) {
+                hapticsEnabled = it
+                prefs.edit().putBoolean("haptics", hapticsEnabled).apply()
+            }
+        )
+        addDivider(callCard)
+        callCard.addView(
+            choiceRow(
+                tr("Default Country Code (WhatsApp / Telegram)", "كود الدولة الافتراضي (واتساب / تليجرام)"),
+                listOf("+20" to "+20", "+966" to "+966", "+971" to "+971", "+1" to "+1"),
+                countryCode
+            ) {
+                countryCode = it
+                prefs.edit().putString("cc", countryCode).apply()
+                openSettings()
+            }
+        )
+        body.addView(callCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        })
+
+        // ---- SECTION 3: CALL PROTECTION (UNBLOCK-ONLY LIST) ----
+        sectionTitle(tr("CALL PROTECTION", "حماية المكالمات"))
+        val blkCard = makeCard()
+        val roleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+            setOnClickListener { haptic("light"); requestCallScreeningRole() }
+        }
+        val roleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        roleCol.addView(TextView(this).apply {
+            text = tr("Activate Call Blocker", "تفعيل حاجب المكالمات")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.accent)
+        })
+        roleCol.addView(TextView(this).apply {
+            text = tr("Set Kdial as Caller ID & Spam app", "تعيين Kdial كتطبيق حظر المكالمات الافتراضي")
+            textSize = 11.5f
+            setTextColor(t.textSub)
+        })
+        roleRow.addView(roleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        blkCard.addView(roleRow)
+        addDivider(blkCard)
+
+        blkCard.addView(
+            toggleRow(
+                tr("Block Unknown / Private Numbers", "حظر الأرقام المجهولة والخاصة"),
+                tr("Reject hidden caller IDs automatically", "رفض المكالمات التي لا يظهر لها رقم تلقائياً"),
+                blockUnknown
+            ) {
+                blockUnknown = it
+                saveBlocklistPrefs()
+            }
+        )
+        addDivider(blkCard)
+
+        blkCard.addView(TextView(this).apply {
+            text = tr("Blocked Numbers (${blockedNumbers.size})", "الأرقام المحظورة (${blockedNumbers.size})")
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.textSub)
+            setPadding(0, dp(12), 0, dp(8))
+        })
+
+        if (blockedNumbers.isEmpty()) {
+            blkCard.addView(TextView(this).apply {
+                text = tr(
+                    "No blocked numbers. You can block any number from its contact page.",
+                    "لا توجد أرقام محظورة. يمكنك حظر أي رقم من صفحة جهة الاتصال الخاصة به."
+                )
+                textSize = 12.5f
+                setTextColor(t.textMuted)
+                setPadding(0, dp(2), 0, dp(10))
+            })
+        } else {
+            blockedNumbers.toList().forEachIndexed { idx, pk ->
+                val cName = contactsByKey[pk]?.name
+                val bRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(8), 0, dp(8))
+                }
+                val bInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                bInfo.addView(TextView(this).apply {
+                    text = cName ?: pk
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.text)
+                })
+                if (cName != null) {
+                    bInfo.addView(TextView(this).apply {
+                        text = pk
+                        textSize = 11.5f
+                        setTextColor(t.textSub)
+                        textDirection = View.TEXT_DIRECTION_LTR
+                    })
+                }
+                bRow.addView(bInfo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                val unblkBtn = TextView(this).apply {
+                    text = tr("Unblock", "إلغاء الحظر")
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(t.green)
+                    background = roundBg(t.greenSoft, 12f)
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    attachPressScale(this)
+                    setOnClickListener {
+                        haptic("light")
+                        blockedNumbers.remove(pk)
+                        saveBlocklistPrefs()
+                        Toast.makeText(this@MainActivity, tr("Unblocked", "تم إلغاء الحظر"), Toast.LENGTH_SHORT).show()
+                        openSettings()
+                    }
+                }
+                bRow.addView(unblkBtn)
+                blkCard.addView(bRow)
+                if (idx < blockedNumbers.size - 1) addDivider(blkCard)
+            }
+        }
+        body.addView(blkCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        })
+
+        // ---- SECTION 4: BACKUP ----
+        sectionTitle(tr("BACKUP", "النسخ الاحتياطي"))
+        val bakCard = makeCard()
+        val expRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+            attachPressScale(this, 0.98f)
+            setOnClickListener { haptic("light"); exportContactsVcf() }
+        }
+        val expIcon = FrameLayout(this).apply {
+            background = roundBg(t.accentSoft, 13f)
+            addView(
+                VectorIconView(this@MainActivity, "export", t.accent),
+                FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
+            )
+        }
+        expRow.addView(expIcon, LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(12) })
+        val expCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        expCol.addView(TextView(this).apply {
+            text = tr("Export Contacts (.vcf)", "تصدير جهات الاتصال (.vcf)")
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(t.text)
+        })
+        expCol.addView(TextView(this).apply {
+            text = tr("Save a clean backup file of your contacts", "حفظ نسخة احتياطية كاملة من أسمائك")
+            textSize = 11.5f
+            setTextColor(t.textSub)
+        })
+        expRow.addView(expCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bakCard.addView(expRow)
+        body.addView(bakCard)
+
+        scroll.addView(body)
+        rootCol.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        overlay.addView(
+            rootCol,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        settingsOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        overlay.animate().alpha(1f).translationY(0f).setDuration(210)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun closeSettings(immediate: Boolean = false) {
+        val ov = settingsOverlay ?: return
+        settingsOverlay = null
+        if (immediate) {
+            rootFrame.removeView(ov)
+            return
+        }
+        ov.animate().alpha(0f).translationY(dpF(20f)).setDuration(160)
+            .withEndAction { rootFrame.removeView(ov) }.start()
+    }
+}
