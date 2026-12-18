@@ -368,8 +368,9 @@ body.dark .glass-header {
   transition: background 0.12s ease;
 }
 
-.row-fg:active {
-  background: rgba(148, 163, 184, 0.12);
+.row-fg:active,
+.row-fg.tapped {
+  background: rgba(148, 163, 184, 0.22);
 }
 
 /* Call Type Badge */
@@ -746,12 +747,13 @@ body.dark .dock {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   margin-top: 12px;
 }
 .dp-side-btn {
-  width: 52px;
-  height: 52px;
+  width: 46px;
+  height: 50px;
+  flex-shrink: 0;
   border-radius: 18px;
   background: rgba(148, 163, 184, 0.14);
   display: flex;
@@ -2444,6 +2446,7 @@ body.dark #toast {
       const measured = this.getTopPad();
       if (measured > 60) this.topPad = measured;
       this.spacer.style.height = (this.topPad + this.items.length * this.rowHeight + this.bottomPad) + 'px';
+      for (let i = 0; i < this.slots.length; i++) this.slots[i].boundIndex = -1;
     }
 
     setItems(items, resetScroll) {
@@ -2660,7 +2663,7 @@ body.dark #toast {
           '<div class="swipe-side wa"><span class="sw-w"></span><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12.03 2C6.5 2 2 6.48 2 12c0 1.95.56 3.77 1.52 5.31L2 22l4.84-1.48A9.96 9.96 0 0 0 12.03 22C17.55 22 22 17.52 22 12S17.55 2 12.03 2z"/></svg></div>' +
         '</div>' +
         '<div class="row-fg">' +
-          '<div class="avatar"><img alt=""><span class="av-txt"></span></div>' +
+          '<div class="c-av"><img alt="" style="display:none"><span class="c-av-txt"></span></div>' +
           '<div class="row-main">' +
             '<div class="row-top">' +
               '<span class="row-name"></span>' +
@@ -2677,9 +2680,9 @@ body.dark #toast {
       return {
         el: el,
         fg: el.querySelector('.row-fg'),
-        av: el.querySelector('.avatar'),
-        avImg: el.querySelector('.avatar img'),
-        avTxt: el.querySelector('.av-txt'),
+        av: el.querySelector('.c-av'),
+        avImg: el.querySelector('.c-av img'),
+        avTxt: el.querySelector('.c-av-txt'),
         ico: el.querySelector('.call-ico-sm'),
         name: el.querySelector('.row-name'),
         rec: el.querySelector('.rec-badge'),
@@ -2900,31 +2903,45 @@ body.dark #toast {
   })();
 
   /* ==================== ROW CLICK HANDLERS ==================== */
+  function flashRowTap(fg, cb) {
+    fg.classList.add('tapped');
+    setTimeout(function () {
+      fg.classList.remove('tapped');
+      cb();
+    }, 95);
+  }
+
   document.getElementById('phone-viewport').addEventListener('click', function (e) {
     closeDialpad();
     const fg = e.target.closest('.row-fg');
     if (!fg) return;
     const phone = fg.dataset.phone || '';
-    if (state.settings.tapAction === 'call') {
-      placeCall(phone);
-      return;
-    }
-    const call = state.calls.find(function (c) { return c.id === fg.dataset.callId; });
-    const pk = phoneKey(phone);
-    const contact = (pk && state.contactsByPhone[pk]) || { id: 'p_' + pk, name: call ? call.name : phone, phone: phone, starred: false };
-    openContactDetail(contact);
+    const callId = fg.dataset.callId || '';
+    flashRowTap(fg, function () {
+      if (state.settings.tapAction === 'call') {
+        placeCall(phone);
+        return;
+      }
+      const call = state.calls.find(function (c) { return c.id === callId; });
+      const pk = phoneKey(phone);
+      const contact = (pk && state.contactsByPhone[pk]) || { id: 'p_' + pk, name: call ? call.name : phone, phone: phone, starred: false };
+      openContactDetail(contact);
+    });
   });
 
   document.getElementById('contacts-viewport').addEventListener('click', function (e) {
     const fg = e.target.closest('.row-fg');
     if (!fg) return;
     const phone = fg.dataset.phone || '';
-    if (state.settings.tapAction === 'call') {
-      placeCall(phone);
-      return;
-    }
-    const contact = state.contacts.find(function (c) { return c.id === fg.dataset.contactId; });
-    if (contact) openContactDetail(contact);
+    const cid = fg.dataset.contactId || '';
+    flashRowTap(fg, function () {
+      if (state.settings.tapAction === 'call') {
+        placeCall(phone);
+        return;
+      }
+      const contact = state.contacts.find(function (c) { return c.id === cid; });
+      if (contact) openContactDetail(contact);
+    });
   });
 
   /* ==================== CONTACT DETAIL SCREEN ==================== */
@@ -3393,17 +3410,9 @@ body.dark #toast {
   }
 
   function checkClipboard() {
-    const cleaned = readClipboardPhone();
+    state.clipboardNum = readClipboardPhone();
     const banner = document.getElementById('paste-banner');
-    state.clipboardNum = cleaned;
-    if (cleaned && cleaned !== state.dismissedClip) {
-      document.getElementById('paste-banner-num').textContent = cleaned;
-      banner.classList.add('show');
-    } else {
-      banner.classList.remove('show');
-    }
-    phoneVList.updateMetrics();
-    phoneVList.renderNow();
+    if (banner) banner.classList.remove('show');
   }
 
   document.getElementById('paste-banner').addEventListener('click', function () {
